@@ -1,0 +1,1191 @@
+---
+title: "Proteins Quality control"
+output:
+  html_document: default
+  rmarkdown::pdf_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(ggplot2)
+library(ggrepel)
+library(PCAtools)
+library(readxl)
+library(dplyr)
+library(writexl)
+library(S4Vectors)
+library(DESeq2)
+library(pheatmap)
+library(ashr)
+library(preprocessCore)
+library(imputeLCMD)
+library(limma)
+library(tidyr)
+library(scales)
+library(openxlsx)
+```
+
+# Load Data
+
+```{r load_data, include=FALSE}
+# Load data
+setwd("~/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Proteómica")
+
+information_WD26 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Information_1")
+data_WD26 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Data_1")
+information_WD12 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Information_2")
+data_WD12 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Data_2")
+information_HFD <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Information_3")
+data_HFD <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Data_3")
+information_HFCD14 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Information_4")
+data_HFCD14 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Data_4")
+information_HFCD24 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Information_5")
+data_HFCD24 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Data_5")
+information_DEN <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Information_6")
+data_DEN <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Proteómica/Data_Geral_Prot.xlsx", sheet = "Data_6")
+
+```
+
+```{r tables_per_group, include=FALSE}
+# Tables per group
+data_DEN3 <- data_DEN[, c(1,2, grep("^(D1\\.|D2\\.)", colnames(data_DEN)))]
+data_DEN6 <- data_DEN[, c(1,2, grep("^(D3\\.|D4\\.)", colnames(data_DEN)))]
+data_DEN9 <- data_DEN[, c(1,2, grep("^D5\\.",  colnames(data_DEN)), grep("^D6\\.", colnames(data_DEN)), grep("^D7\\.", colnames(data_DEN)))]
+data_WD26 <- data_WD26 %>%
+  select(-starts_with("M7"))
+```
+
+
+```{r excluded_peptides, include=FALSE}
+
+# Excluded peptides
+data_HFD_pep <- data_HFD[data_HFD$Peptides_3 != 1, ]
+data_HFCD14_pep <- data_HFCD14[data_HFCD14$Peptides_4 != 1, ]
+data_HFCD24_pep <- data_HFCD24[data_HFCD24$Peptides_5 != 1, ]
+data_DEN_pep <- data_DEN[data_DEN$Peptides_6 != 1, ]
+data_WD12_pep <- data_WD12[data_WD12$Peptides_2 != 1, ]
+data_WD26_pep <- data_WD26[data_WD26$Peptides_1 != 1, ]
+data_DEN3_pep <- data_DEN3[data_DEN3$Peptides_6 != 1, ]
+data_DEN6_pep <- data_DEN6[data_DEN6$Peptides_6 != 1, ]
+data_DEN9_pep <- data_DEN9[data_DEN9$Peptides_6 != 1, ]
+```
+
+```{r peptide_filter_summary, echo=FALSE}
+
+# Count excluded proteins (with only 1 peptide)
+excluded_HFD <- sum(data_HFD$Peptides_3 == 1, na.rm = TRUE)
+excluded_HFCD14 <- sum(data_HFCD14$Peptides_4 == 1, na.rm = TRUE)
+excluded_HFCD24 <- sum(data_HFCD24$Peptides_5 == 1, na.rm = TRUE)
+excluded_DEN <- sum(data_DEN$Peptides_6 == 1, na.rm = TRUE)
+excluded_WD12 <- sum(data_WD12$Peptides_2 == 1, na.rm = TRUE)
+excluded_WD26 <- sum(data_WD26$Peptides_1 == 1, na.rm = TRUE)
+excluded_DEN3 <- sum(data_DEN3$Peptides_6 == 1, na.rm = TRUE)
+excluded_DEN6 <- sum(data_DEN6$Peptides_6 == 1, na.rm = TRUE)
+excluded_DEN9 <- sum(data_DEN9$Peptides_6 == 1, na.rm = TRUE)
+
+cat(
+  paste0(
+    "The following numbers of proteins were excluded from the analysis because they were quantified based on only one peptide:\n",
+    "- HFD: ",  excluded_HFD,  " proteins\n",
+    "- HFCD 14 weeks: ",  excluded_HFCD14,  " proteins\n",
+    "- HFCD 24 weeks: ",  excluded_HFCD24,  " proteins\n",
+    "- DEN HFD: ",  excluded_DEN,  " proteins\n",
+    "- WD+CCL4 12 weeks: ",  excluded_WD12,  " proteins\n",
+    "- WD+CCL4 26 weeks: ", excluded_WD26, " proteins\n",
+    "- DEN3 HFD: ",  excluded_DEN3,  " proteins\n",
+    "- DEN6 HFD: ",  excluded_DEN6,  " proteins\n",
+    "- DEN9 HFD: ",  excluded_DEN9,  " proteins\n"
+  )
+)
+```
+
+
+```{r merge_tables_and_export, include=FALSE}
+
+# Merge tables
+data_merged_2 <- merge(data_HFD, data_DEN, by = "Protein.Names", all = TRUE)
+data_merged_3 <- merge(data_merged_2, data_WD12, by = "Protein.Names", all = TRUE)
+data_merged_4 <- merge(data_merged_3, data_WD26, by = "Protein.Names", all = TRUE)
+data_merged_5 <- merge(data_merged_4, data_HFCD14, by = "Protein.Names", all = TRUE)
+data_merged_6 <- merge(data_merged_5, data_HFCD24, by = "Protein.Names", all = TRUE)
+
+data_merged_wot_HFCD <- data_merged_4
+
+# Tables per diet
+data_HFCD <- merge(data_HFCD14, data_HFCD24, by = "Protein.Names", all = TRUE)
+data_WD <- merge(data_WD12, data_WD26, by = "Protein.Names", all = TRUE)
+
+# Tables per stage
+data_steatosis <- merge(data_HFD, data_DEN3, by = "Protein.Names", all = TRUE)
+data_MASH <- merge(data_HFCD14, data_WD12, by = "Protein.Names", all = TRUE)
+data_MASH_HCC <- merge(data_HFCD24, data_DEN6, by = "Protein.Names", all = TRUE)
+data_HCC <- merge(data_WD26, data_DEN9, by = "Protein.Names", all = TRUE)
+
+# Export to Excel
+#write_xlsx(data_merged_6, path = "data_complete.xlsx")
+#write_xlsx(data_merged_wot_HFCD, path = "data_complete_without_HFCD.xlsx")
+```
+
+```{r merge_tables_and_peptides, include=FALSE}
+
+# Identify columns that start with "Peptides_"
+peptide_cols <- grep("^Peptides_", names(data_merged_6), value = TRUE)
+
+# Replace NA with 0 and ensure numeric
+data_merged_6[peptide_cols] <- lapply(data_merged_6[peptide_cols], function(col) {
+  col[is.na(col)] <- 0
+  as.numeric(col)
+})
+
+# Count, for each row, how many of those columns have values less than 2
+low_pep_count <- apply(
+  data_merged_6[ , peptide_cols],
+  1,
+  function(row) sum(row < 2, na.rm = TRUE)
+)
+
+# Filter out rows where 3 or more "Peptides_" columns have values < 2
+data_merged_6_pep <- data_merged_6[low_pep_count < 3, ]
+
+# Calculate number of excluded proteins
+n_excluded <- nrow(data_merged_6) - nrow(data_merged_6_pep)
+
+cat(
+  paste0(
+    "A total of ", n_excluded, " proteins were excluded because they were quantified with less than 2 peptides in 3 or more conditions.\n"
+  )
+)
+```
+
+```{r filter_peptides, include=FALSE}
+
+# Excluded peptides
+data_HFCD_pep      <- subset(data_HFCD,      apply(data_HFCD[ , grepl("^Peptides_", names(data_HFCD))], 1, function(x) all(x > 1, na.rm = FALSE)))
+data_WD_pep        <- subset(data_WD,        apply(data_WD[ , grepl("^Peptides_", names(data_WD))], 1, function(x) all(x > 1, na.rm = FALSE)))
+data_steatosis_pep <- subset(data_steatosis, apply(data_steatosis[ , grepl("^Peptides_", names(data_steatosis))], 1, function(x) all(x > 1, na.rm = FALSE)))
+data_MASH_pep      <- subset(data_MASH,      apply(data_MASH[ , grepl("^Peptides_", names(data_MASH))], 1, function(x) all(x > 1, na.rm = FALSE)))
+data_MASH_HCC_pep  <- subset(data_MASH_HCC,  apply(data_MASH_HCC[ , grepl("^Peptides_", names(data_MASH_HCC))], 1, function(x) all(x > 1, na.rm = FALSE)))
+data_HCC_pep       <- subset(data_HCC,       apply(data_HCC[ , grepl("^Peptides_", names(data_HCC))], 1, function(x) all(x > 1, na.rm = FALSE)))
+
+# Summary of excluded rows
+excluded_HFCD      <- sum(is.na(data_HFCD$Peptides_4)   | data_HFCD$Peptides_5   == 1, na.rm = TRUE)
+excluded_WD        <- sum(is.na(data_WD$Peptides_2)     | data_WD$Peptides_1     == 1, na.rm = TRUE)
+excluded_steatosis <- sum(is.na(data_steatosis$Peptides_3) | data_steatosis$Peptides_6 == 1, na.rm = TRUE)
+excluded_MASH      <- sum(is.na(data_MASH$Peptides_2)   | data_MASH$Peptides_4   == 1, na.rm = TRUE)
+excluded_MASH_HCC  <- sum(is.na(data_MASH_HCC$Peptides_5) | data_MASH_HCC$Peptides_6 == 1, na.rm = TRUE)
+excluded_HCC       <- sum(is.na(data_HCC$Peptides_1)    | data_HCC$Peptides_6    == 1, na.rm = TRUE)
+
+cat(
+  "The following numbers of proteins were excluded from the analysis because they were quantified based on only one peptide OR had missing peptide count:\n",
+  "- HFCD: ",      excluded_HFCD,      " proteins\n",
+  "- WD: ",        excluded_WD,        " proteins\n",
+  "- Steatosis: ", excluded_steatosis, " proteins\n",
+  "- MASH: ",      excluded_MASH,      " proteins\n",
+  "- MASH+HCC: ",  excluded_MASH_HCC,  " proteins\n",
+  "- HCC: ",       excluded_HCC,       " proteins\n"
+)
+```
+
+## Clean 75%
+
+```{r helper_function_to_clean_low_expressed_proteins, include=FALSE}
+
+## Helper function to filter proteins based on at least 75% valid values in any group
+filter_by_any_group <- function(data, group_patterns, group_name) {
+  passes <- rep(FALSE, nrow(data)) 
+  
+  for (pattern in group_patterns) {
+    group_cols <- grep(pattern, names(data), value = TRUE)
+    
+    if (length(group_cols) == 0) next 
+    
+    # Count valid values (non-zero and non-NA) per row in this group
+    valid_count <- apply(data[, group_cols], 1, function(x) sum(x != 0 & !is.na(x)))
+    
+    # Define threshold
+    required_count <- ceiling(0.75 * length(group_cols))
+    
+    # Mark proteins that pass in this group
+    passes <- passes | (valid_count >= required_count)
+  }
+  
+  # Filter proteins that passed in at least one group
+  filtered_data <- data[passes, ]
+  excluded <- nrow(data) - nrow(filtered_data)
+  
+  list(filtered = filtered_data, excluded = excluded, name = group_name)
+}
+```
+
+```{r clean_low_expressed_proteins, include=FALSE}
+
+# Apply filter to all datasets
+res_HFD    <- filter_by_any_group(data_HFD_pep,    c("^X1", "^X3"),          "HFD")
+res_HFCD14 <- filter_by_any_group(data_HFCD14_pep, c("^H1", "^H4"),          "HFCD14")
+res_HFCD24 <- filter_by_any_group(data_HFCD24_pep, c("^H8", "^H11"),         "HFCD24")
+res_DEN    <- filter_by_any_group(data_DEN_pep,    c("^D1", "^D2", "^D3", "^D4", "^D5", "^D6", "^D7"), "DEN")
+res_WD12   <- filter_by_any_group(data_WD12_pep,   c("^M1", "^M3"),          "WD12")
+res_WD26   <- filter_by_any_group(data_WD26_pep,   c("^M5", "^M8", "^M9"), "WD26")
+res_DEN3  <- filter_by_any_group(data_DEN3_pep,    c("^D1", "^D2"), "DEN3")
+res_DEN6    <- filter_by_any_group(data_DEN6_pep,    c("^D3", "^D4"), "DEN6")
+res_DEN9    <- filter_by_any_group(data_DEN9_pep,    c("^D5", "^D6", "^D7"), "DEN9")
+
+res_HFCD    <- filter_by_any_group(data_HFCD_pep,    c("^H1", "^H4", "^H8", "^H11"), "HFCD")
+res_WD    <- filter_by_any_group(data_WD_pep,    c("^M1", "^M3", "^M5", "^M7", "^M8", "^M9"), "WD")
+res_steatosis    <- filter_by_any_group(data_steatosis_pep,    c("^X1", "^X3", "^D1", "^D2"), "Steatosis")
+res_MASH    <- filter_by_any_group(data_MASH_pep,    c("^H1", "^H4", "^M1", "^M3"), "MASH")
+res_MASH_HCC    <- filter_by_any_group(data_MASH_HCC_pep,    c("^H8", "^H11", "^D3", "^D4"), "MASH_HCC")
+res_HCC    <- filter_by_any_group(data_HCC_pep,    c("^M5", "^M8", "^M9", "^D5", "^D6", "^D7"), "HCC")
+
+# Save filtered datasets
+data_HFD_pep_filtered     <- res_HFD$filtered
+data_HFCD14_pep_filtered  <- res_HFCD14$filtered
+data_HFCD24_pep_filtered  <- res_HFCD24$filtered
+data_DEN_pep_filtered     <- res_DEN$filtered
+data_WD12_pep_filtered    <- res_WD12$filtered
+data_WD26_pep_filtered    <- res_WD26$filtered
+data_DEN3_pep_filtered     <- res_DEN3$filtered
+data_DEN6_pep_filtered     <- res_DEN6$filtered
+data_DEN9_pep_filtered     <- res_DEN9$filtered
+
+data_HFCD_pep_filtered  <- res_HFCD$filtered
+data_WD_pep_filtered    <- res_WD$filtered
+data_steatosis_pep_filtered    <- res_steatosis$filtered
+data_MASH_pep_filtered    <- res_MASH$filtered
+data_MASH_HCC_pep_filtered    <- res_MASH_HCC$filtered
+data_HCC_pep_filtered    <- res_HCC$filtered
+
+
+cat("Summary of excluded proteins (minimum 75% of samples with non-zero values per group):\n")
+cat(paste0("- ", res_HFD$name, ": ", res_HFD$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_HFCD14$name, ": ", res_HFCD14$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_HFCD24$name, ": ", res_HFCD24$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_DEN$name, ": ", res_DEN$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_WD12$name, ": ", res_WD12$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_WD26$name, ": ", res_WD26$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_DEN3$name, ": ", res_DEN3$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_DEN6$name, ": ", res_DEN6$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_DEN9$name, ": ", res_DEN9$excluded, " proteins excluded\n"))
+
+cat(paste0("- ", res_HFCD$name, ": ", res_HFCD$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_WD$name, ": ", res_WD$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_steatosis$name, ": ", res_steatosis$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_MASH$name, ": ", res_MASH$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_MASH_HCC$name, ": ", res_MASH_HCC$excluded, " proteins excluded\n"))
+cat(paste0("- ", res_HCC$name, ": ", res_HCC$excluded, " proteins excluded\n"))
+```
+
+```{r clean_low_expressed_proteins_merged, include=FALSE}
+
+# Apply to data_merged_6_pep
+result_merged <- filter_by_any_group(
+  data_merged_6_pep,
+  c("^X1", "^X3", "^H1", "^H4", "^H8", "^H11",
+    "^D1", "^D2", "^D3", "^D4", "^D5", "^D6", "^D7",
+    "^M1", "^M3", "^M5", "^M8", "^M9"),
+  group_name = "merged_6"
+)
+
+# Save filtered table
+data_merged_6_pep_filtered <- result_merged$filtered
+
+cat(
+  paste0(
+    "From all groups, ", result_merged$excluded,
+    " proteins were excluded for having less than 75% valid (non-zero and non-missing) values in all groups."
+  )
+)
+```
+
+```{r remove_peptides_column, include=FALSE}
+
+# Remove columns starting with "Peptides_" from each dataset
+data_HFD_pep_filtered2    <- data_HFD_pep_filtered[, !grepl("^Peptides_", names(data_HFD_pep_filtered))]
+data_HFCD14_pep_filtered2 <- data_HFCD14_pep_filtered[, !grepl("^Peptides_", names(data_HFCD14_pep_filtered))]
+data_HFCD24_pep_filtered2 <- data_HFCD24_pep_filtered[, !grepl("^Peptides_", names(data_HFCD24_pep_filtered))]
+data_DEN3_pep_filtered2    <- data_DEN3_pep_filtered[, !grepl("^Peptides_", names(data_DEN3_pep_filtered))]
+data_DEN6_pep_filtered2    <- data_DEN6_pep_filtered[, !grepl("^Peptides_", names(data_DEN6_pep_filtered))]
+data_DEN9_pep_filtered2    <- data_DEN9_pep_filtered[, !grepl("^Peptides_", names(data_DEN9_pep_filtered))]
+data_WD12_pep_filtered2   <- data_WD12_pep_filtered[, !grepl("^Peptides_", names(data_WD12_pep_filtered))]
+data_WD26_pep_filtered2   <- data_WD26_pep_filtered[, !grepl("^Peptides_", names(data_WD26_pep_filtered))]
+
+data_DEN_pep_filtered2 <- data_DEN_pep_filtered[, !grepl("^Peptides_", names(data_DEN_pep_filtered))]
+data_HFCD_pep_filtered2  <- data_HFCD_pep_filtered[, !grepl("^Peptides_", names(data_HFCD_pep_filtered))]
+data_WD_pep_filtered2   <- data_WD_pep_filtered[, !grepl("^Peptides_", names(data_WD_pep_filtered))]
+data_steatosis_pep_filtered2    <- data_steatosis_pep_filtered[, !grepl("^Peptides_", names(data_steatosis_pep_filtered))]
+data_MASH_pep_filtered2    <- data_MASH_pep_filtered[, !grepl("^Peptides_", names(data_MASH_pep_filtered))]
+data_MASH_HCC_pep_filtered2    <- data_MASH_HCC_pep_filtered[, !grepl("^Peptides_", names(data_MASH_HCC_pep_filtered))]
+data_HCC_pep_filtered2    <- data_HCC_pep_filtered[, !grepl("^Peptides_", names(data_HCC_pep_filtered))]
+```
+
+```{r remove_peptides_column_merged, include=FALSE}
+
+# Remove columns starting with "Peptides_" from each dataset
+data_merged_6_pep_filtered2 <- data_merged_6_pep_filtered %>%
+  select(-starts_with("Peptides"))
+data_merged_wot_HFCD_pep_filtered2 <- data_merged_wot_HFCD_pep_filtered %>%
+  select(-starts_with("Peptides"))
+
+```
+
+
+```{r prepare_groups, include=FALSE}
+
+# Define the mapping of sample prefixes to descriptive group names
+group_map <- list(
+  X1 = "CTRL_HFD_16", X3 = "HFD_16",
+  H1 = "CTRL_HFCD_14", H4 = "HFCD_14",
+  H8 = "CTRL_HFCD_24", H11 = "HFCD_24",
+  D1 = "CTRL_DEN_HFD_3M", D2 = "DEN_HFD_3M",
+  D3 = "CTRL_DEN_HFD_6M", D4 = "DEN_HFD_6M",
+  D5 = "CTRL_DEN_HFD_9M", D6 = "DEN_HFD_9M_TUMOR", D7 = "DEN_HFD_9M_NO_TUMOR",
+  M1 = "CTRL_WD_12", M3 = "WD_12",
+  M5 = "CTRL_WD_26", M8 = "WD_26_PROG", M9 = "WD_26_TUMOR"
+)
+
+# Define custom colors for each dataset and subgroup (consistent palette tones per dataset)
+dataset_colors <- list(
+  HFD = c("CTRL_HFD_16" = "#006400", "HFD_16" = "#FFFF00"),
+  HFCD14 = c("CTRL_HFCD_14" = "#228B22", "HFCD_14" = "#fdbf6f"),
+  HFCD24 = c("CTRL_HFCD_24" = "#5aae61", "HFCD_24" = "#FFA500"),
+  DEN3 = c("CTRL_DEN_HFD_3M" = "#4dac26", "DEN_HFD_3M" = "#56B4E9"),
+  DEN6 = c("CTRL_DEN_HFD_6M" = "#74c476", "DEN_HFD_6M" = "#0072B2"),
+  DEN9 = c("CTRL_DEN_HFD_9M" = "#4B8B3B", "DEN_HFD_9M_TUMOR" = "#4B0082",
+    "DEN_HFD_9M_NO_TUMOR" = "#003f5c"),
+  WD12 = c("CTRL_WD_12" = "#3CB371", "WD_12" = "#F4A6A6"),
+  WD26 = c(
+    "CTRL_WD_26" = "#98FB98",
+    "WD_26_PROG" = "#D62728", "WD_26_TUMOR" = "#B2187B"
+  )
+)
+
+# Store the filtered data tables (with Peptides column removed)
+datasets <- list(
+  HFD = data_HFD_pep_filtered2,
+  HFCD14 = data_HFCD14_pep_filtered2,
+  HFCD24 = data_HFCD24_pep_filtered2,
+  DEN3 = data_DEN3_pep_filtered2,
+  DEN6 = data_DEN6_pep_filtered2,
+  DEN9 = data_DEN9_pep_filtered2,
+  WD12 = data_WD12_pep_filtered2,
+  WD26 = data_WD26_pep_filtered2
+)
+```
+
+```{r prepare_groups2, include=FALSE}
+
+# Define custom colors for each dataset and subgroup (consistent palette tones per dataset)
+dataset_colors_v2 <- dataset_colors
+
+# Palettes for the NEW combined datasets (reuse existing tones)
+dataset_colors_v2$HFCD      <- c(dataset_colors$HFCD14, dataset_colors$HFCD24)
+dataset_colors_v2$WD        <- c(dataset_colors$WD12,   dataset_colors$WD26)
+dataset_colors_v2$DEN        <- c(dataset_colors$DEN3,   dataset_colors$DEN6, dataset_colors$DEN9)
+dataset_colors_v2$Steatosis <- c(dataset_colors$HFD,    dataset_colors$DEN3)
+dataset_colors_v2$MASH      <- c(dataset_colors$HFCD14, dataset_colors$WD12)
+dataset_colors_v2$MASH_HCC  <- c(dataset_colors$HFCD24, dataset_colors$DEN6)
+dataset_colors_v2$HCC       <- c(dataset_colors$WD26,   dataset_colors$DEN9)
+
+# Store the filtered data tables (with Peptides column removed)
+datasets_v2 <- list(
+  HFD    = data_HFD_pep_filtered2,
+  HFCD14 = data_HFCD14_pep_filtered2,
+  HFCD24 = data_HFCD24_pep_filtered2,
+  DEN3   = data_DEN3_pep_filtered2,
+  DEN6   = data_DEN6_pep_filtered2,
+  DEN9   = data_DEN9_pep_filtered2,
+  WD12   = data_WD12_pep_filtered2,
+  WD26   = data_WD26_pep_filtered2,
+  HFCD      = data_HFCD_pep_filtered2,
+  WD        = data_WD_pep_filtered2,
+  DEN   = data_DEN_pep_filtered2,
+  Steatosis = data_steatosis_pep_filtered2,
+  MASH      = data_MASH_pep_filtered2,
+  MASH_HCC  = data_MASH_HCC_pep_filtered2,
+  HCC       = data_HCC_pep_filtered2
+)
+```
+
+```{r reshape_data, include=FALSE}
+
+# Helper function to reshape data and annotate samples with group and dataset info
+reshape_signal_data <- function(df, dataset_label) {
+  df %>%
+    pivot_longer(cols = -Protein.Names, names_to = "Sample", values_to = "Intensity") %>%
+    group_by(Sample) %>%
+    summarise(Total_Signal = sum(Intensity, na.rm = TRUE)) %>%
+    mutate(
+      # Extract prefix from sample names
+      Group_Prefix = gsub("^([A-Z]\\d+).*", "\\1", Sample),
+      # Assign group names using the mapping
+      Group = unlist(group_map[Group_Prefix]),
+      Dataset = dataset_label
+    )
+}
+```
+
+
+# Total Signal
+
+```{r generate_graph_1, include=FALSE}
+
+# Order to enforce per dataset (only if you need a custom order)
+order_map <- list(
+  HFCD24 = c("CTRL_HFCD_24", "HFCD_24"),
+  DEN9   = c("CTRL_DEN_HFD_9M", "DEN_HFD_9M_TUMOR", "DEN_HFD_9M_NO_TUMOR")
+)
+
+# Function to generate a ggplot bar chart with sample order matching legend/group order
+generate_graph1 <- function(df, dataset_name) {
+  df_plot <- reshape_signal_data(df, dataset_name) 
+  palette <- dataset_colors[[dataset_name]]
+
+  lev <- if (dataset_name %in% names(order_map)) order_map[[dataset_name]] else names(palette)
+
+  # force group order
+  df_plot <- df_plot %>%
+    mutate(Group = factor(Group, levels = lev)) %>%    
+    arrange(Group, Sample)                            
+
+  sample_order <- df_plot$Sample                     
+
+  df_plot <- df_plot %>%
+    mutate(Sample = factor(Sample, levels = sample_order))
+
+  ggplot(df_plot, aes(x = Sample, y = Total_Signal, fill = Group)) +
+    geom_bar(stat = "identity") +
+    scale_fill_manual(values = palette, breaks = lev, drop = FALSE) +
+    scale_y_continuous(expand = c(0, 0)) + 
+    labs(
+      title = paste("Total Signal per Sample -", dataset_name),
+      x = NULL, y = "Total Signal", fill = "Group"
+    ) +
+    theme_classic(base_size = 14) +
+    theme(
+      plot.title  = element_text(face = "bold", size = 22),
+      axis.title.y = element_text(size = 18),
+      axis.text.x  = element_text(),
+      axis.ticks.x = element_blank(),
+      axis.line.x  = element_line(color = "black"),
+      axis.text.y  = element_text(size = 16),
+      legend.title = element_text(),
+      legend.text  = element_text(size = 18)
+    )
+}
+```
+
+### Supplementary Figure 1A
+
+```{r plot_merged_1, echo=FALSE, fig.width=24, fig.height=10}
+dataset_colors[["All groups"]] <- c(
+  dataset_colors$HFD,
+  dataset_colors$HFCD14,
+  dataset_colors$HFCD24,
+  dataset_colors$DEN3,
+  dataset_colors$DEN6,
+  dataset_colors$DEN9,
+  dataset_colors$WD12,
+  dataset_colors$WD26
+)
+
+p1_9 <- generate_graph1(data_merged_6_pep_filtered2, "All groups")
+p1_9
+```
+
+```{r save_plot_merged_1,  include=FALSE}
+
+ggsave("Total Signal all.jpeg", plot = p1_9, width = 24, height = 10, dpi = 600, units = "in")
+#ggsave("Total Signal all.tiff", plot = p1_9, width = 24, height = 10, dpi = 600, units = "in")
+ggsave("Total Signal all.svg", plot = p1_9, width = 24, height = 10, units = "in")
+```
+
+# Number of identified proteins per Sample
+
+```{r generate_graph_2, include=FALSE}
+
+# Function to generate a ggplot bar chart for a given dataset and name
+generate_graph2 <- function(df, dataset_name) {
+  # Get sample column names (all except Protein.Names)
+  sample_cols <- setdiff(names(df), "Protein.Names")
+  
+  # Count number of identified proteins (non-zero and non-NA) per sample
+  protein_counts <- lapply(sample_cols, function(sample) {
+    group_prefix <- gsub("^([A-Z0-9]+).*", "\\1", sample)
+    group <- unlist(group_map[group_prefix])
+    count <- sum(df[[sample]] != 0 & !is.na(df[[sample]]))
+    data.frame(Sample = sample, Group = group, Count = count)
+  }) %>%
+    bind_rows()
+  
+  palette <- dataset_colors[[dataset_name]]
+  lev <- if (dataset_name %in% names(order_map)) order_map[[dataset_name]] else names(palette)
+  
+  # force group order
+  protein_counts <- protein_counts %>%
+    mutate(Group = factor(Group, levels = lev)) %>% 
+    arrange(Group, Sample)
+  
+  sample_order <- protein_counts$Sample               
+  
+  protein_counts <- protein_counts %>%
+    mutate(Sample = factor(Sample, levels = sample_order))
+  
+  # plot
+  ggplot(protein_counts, aes(x = Sample, y = Count, fill = Group)) +
+    geom_bar(stat = "identity") +
+    scale_fill_manual(values = palette, breaks = lev, drop = FALSE) +
+    labs(
+      title = paste("Number of Identified Proteins per Sample -", dataset_name),
+      x = "Sample",
+      y = "Number of Identified Proteins",
+      fill = "Group"
+    ) +
+    theme_minimal(base_size = 14) +
+    theme(
+      plot.title  = element_text(face = "bold", size = 22),
+      axis.title.x = element_text(size = 18),
+      axis.title.y = element_text(size = 18),
+      axis.text.x  = element_text(angle = 45, hjust = 1, size = 15),
+      axis.text.y  = element_text(size = 15),
+      legend.title = element_text(size = 18),
+      legend.text  = element_text(size = 18)
+    )
+} 
+  
+```
+
+```{r plot_merged_2, echo=FALSE, fig.width=24, fig.height=10}
+
+p2_9 <- generate_graph2(data_merged_6_pep_filtered2, "All groups")
+p2_9
+```
+
+```{r save_plot-merged_2,  include=FALSE}
+ggsave("Number of Identified Proteins all.jpeg", plot = p2_9, width = 24, height = 10, dpi = 600, units = "in")
+#ggsave("Number of Identified Proteins all.tiff", plot = p2_9, width = 24, height = 10, dpi = 600, units = "in")
+ggsave("Number of Identified Proteins all.svg", plot = p2_9, width = 24, height = 10, units = "in")
+```
+
+# Percentage of identified proteins per Sample
+
+```{r generate_graph_3, include=FALSE}
+
+# Percentage of identified proteins per sample (inherits ordering from order_map / palette)
+generate_graph3 <- function(df, dataset_name) {
+  # sample columns (exclude Protein.Names)
+  sample_cols <- setdiff(names(df), "Protein.Names")
+  total_proteins <- nrow(df)  # denominator for percentage
+  
+  # compute % identified per sample
+  protein_percent <- lapply(sample_cols, function(sample) {
+    vals <- df[[sample]]
+    identified <- sum(vals != 0 & !is.na(vals))
+    pct <- (identified / total_proteins) * 100
+    grp_prefix <- sub("^([A-Z0-9]+).*", "\\1", sample)
+    grp <- unname(unlist(group_map[grp_prefix]))
+    data.frame(Sample = sample, Group = grp, Percent = pct)
+  }) |> dplyr::bind_rows()
+  
+  palette <- dataset_colors[[dataset_name]]
+  lev <- if (dataset_name %in% names(order_map)) order_map[[dataset_name]] else names(palette)
+  
+  # force group order 
+  protein_percent <- protein_percent |>
+    dplyr::mutate(Group = factor(Group, levels = lev)) |>
+    dplyr::arrange(Group, Sample)
+  sample_order <- protein_percent$Sample
+  protein_percent <- protein_percent |>
+    dplyr::mutate(Sample = factor(Sample, levels = sample_order))
+  
+  ggplot2::ggplot(protein_percent, ggplot2::aes(x = Sample, y = Percent, fill = Group)) +
+    ggplot2::geom_bar(stat = "identity") +
+    ggplot2::scale_fill_manual(values = palette, breaks = lev, drop = FALSE) +
+    ggplot2::labs(
+      title = paste("Percentage of Identified Proteins per Sample -", dataset_name),
+      x = "Sample",
+      y = "Percentage of Identified Proteins (%)",
+      fill = "Group"
+    ) +
+    ggplot2::theme_minimal(base_size = 14) +
+    ggplot2::theme(
+      plot.title  = ggplot2::element_text(face = "bold", size = 22),
+      axis.title.x = ggplot2::element_text(size = 18),
+      axis.title.y = ggplot2::element_text(size = 18),
+      axis.text.x  = ggplot2::element_text(angle = 45, hjust = 1, size = 15),
+      axis.text.y  = ggplot2::element_text(size = 15),
+      legend.title = ggplot2::element_text(size = 18),
+      legend.text  = ggplot2::element_text(size = 18)
+    )
+}
+  
+```
+
+```{r plot_merged_3, echo=FALSE, fig.width=24, fig.height=10}
+
+p3_9 <- generate_graph3(data_merged_6_pep_filtered2, "All groups")
+p3_9
+```
+
+```{r save_plot_merged_3,  include=FALSE}
+
+ggsave("Percentage of Identified Proteins all.jpeg", plot = p3_9, width = 24, height = 10, dpi = 600, units = "in")
+#ggsave("Percentage of Identified Proteins all.tiff", plot = p3_9, width = 24, height = 10, dpi = 600, units = "in")
+ggsave("Percentage of Identified Proteins all.svg", plot = p3_9, width = 24, height = 10, units = "in")
+```
+
+# Log 2 transformation
+
+```{r log_transformation,  include=FALSE}
+
+# Apply log2 transformation to all intensity columns
+data_HFD_log     <- data_HFD_pep_filtered2     %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_HFCD14_log  <- data_HFCD14_pep_filtered2  %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_HFCD24_log  <- data_HFCD24_pep_filtered2  %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_DEN3_log     <- data_DEN3_pep_filtered2     %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_DEN6_log     <- data_DEN6_pep_filtered2     %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_DEN9_log     <- data_DEN9_pep_filtered2     %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_WD12_log    <- data_WD12_pep_filtered2    %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_WD26_log    <- data_WD26_pep_filtered2    %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_merged_log    <- data_merged_6_pep_filtered2    %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_merged_wot_log    <- data_merged_wot_HFCD_pep_filtered2    %>% mutate(across(-Protein.Names, ~ log2(.)))
+
+data_HFCD_log     <- data_HFCD_pep_filtered2     %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_WD_log     <- data_WD_pep_filtered2     %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_DEN_log     <- data_DEN_pep_filtered2     %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_steatosis_log     <- data_steatosis_pep_filtered2     %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_MASH_log     <- data_MASH_pep_filtered2     %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_MASH_HCC_log     <- data_MASH_HCC_pep_filtered2     %>% mutate(across(-Protein.Names, ~ log2(.)))
+data_HCC_log     <- data_HCC_pep_filtered2     %>% mutate(across(-Protein.Names, ~ log2(.)))
+```
+
+## Intensity per Sample
+
+```{r generate_graph_4,  include=FALSE}
+
+# Function to generate boxplot of intensities per sample with group coloring
+generate_graph4 <- function(df, dataset_name) {
+  palette <- dataset_colors[[dataset_name]]
+
+  lev <- if (dataset_name %in% names(order_map)) order_map[[dataset_name]] else names(palette)
+
+  # sample columns (exclude Protein.Names)
+  sample_cols <- setdiff(names(df), "Protein.Names")
+
+  # long format + map to groups
+  df_long <- df %>%
+    pivot_longer(
+      cols = tidyselect::all_of(sample_cols),
+      names_to = "Sample",
+      values_to = "Intensity"
+    ) %>%
+    mutate(
+      Group_Prefix = sub("^([A-Z0-9]+).*", "\\1", Sample),
+      Group = unname(unlist(group_map[Group_Prefix]))
+    ) %>%
+
+    mutate(Group = factor(Group, levels = lev)) %>%
+    arrange(Group, Sample)
+
+  # lock sample factor to the arranged order
+  df_long <- df_long %>%
+    mutate(Sample = factor(Sample, levels = unique(Sample)))
+
+  ggplot(df_long, ggplot2::aes(x = Sample, y = Intensity, fill = Group)) +
+    geom_boxplot(outlier.size = 0.5) +
+    scale_fill_manual(values = palette, breaks = lev, drop = FALSE) +
+    labs(
+      title = paste("Log2 Intensities per Sample -", dataset_name),
+      x = NULL,
+      y = "Log2 Intensity",
+      fill = "Group"
+    ) +
+    theme_classic(base_size = 14) +
+    theme(
+      plot.title  = element_text(face = "bold", size = 22),
+      axis.title.y = element_text(size = 18),
+      axis.text.x  = element_text(),
+      axis.ticks.x = element_blank(),
+      axis.line.x  = element_line(color = "black"),
+      axis.text.y  = element_text(size = 16),
+      legend.title = element_text(),
+      legend.text  = element_text(size = 18)
+    )
+}
+```
+
+### Supplementary Figure 1B
+
+```{r plot_merged_4, echo=FALSE, fig.width=26, fig.height=12}
+
+p4_9 <- generate_graph4(data_merged_log, "All groups")
+p4_9
+```
+
+```{r save_plot_merged_4,  include=FALSE}
+
+ggsave("Intensity all.jpeg", plot = p4_9, width = 26, height = 12, dpi = 600, units = "in")
+#ggsave("Intensity all.tiff", plot = p4_9, width = 26, height = 12, dpi = 600, units = "in")
+ggsave("Intensity all.svg", plot = p4_9, width = 26, height = 12, units = "in")
+```
+
+# Normalization
+
+```{r quantile_helper, include=FALSE}
+# Quantile normalization
+normalize_by_quantile <- function(df, output_path = NULL) {
+  # Extract ID column and numeric matrix
+  id_col <- df[[1]]
+  data_only <- as.matrix(df[, -1])
+  
+  # Apply quantile normalization
+  data_qnorm <- normalize.quantiles(data_only)
+  
+  # Restore column names and reattach ID column
+  colnames(data_qnorm) <- colnames(data_only)
+  result <- cbind(ID = id_col, as.data.frame(data_qnorm))
+  colnames(result)[1] <- colnames(df)[1]  # Restore original name
+  
+  # Save to Excel 
+  if (!is.null(output_path)) {
+    write.xlsx(result, file = output_path, rowNames = FALSE)
+  }
+  
+  return(result)
+}
+```
+
+```{r quantile_normalization,  include=FALSE}
+data_HFD_imp_qnorm <- normalize_by_quantile(data_HFD_log, "HFD_qnorm1.xlsx")
+data_HFCD14_imp_qnorm <- normalize_by_quantile(data_HFCD14_log, "HFCD14_qnorm1.xlsx")
+data_HFCD24_imp_qnorm <- normalize_by_quantile(data_HFCD24_log, "HFCD24_qnorm1.xlsx")
+data_DEN3_imp_qnorm <- normalize_by_quantile(data_DEN3_log, "DEN3_qnorm1.xlsx")
+data_DEN6_imp_qnorm <- normalize_by_quantile(data_DEN6_log, "DEN6_qnorm1.xlsx")
+data_DEN9_imp_qnorm <- normalize_by_quantile(data_DEN9_log, "DEN9_qnorm1.xlsx")
+data_WD12_imp_qnorm <- normalize_by_quantile(data_WD12_log, "WD12_qnorm1.xlsx")
+data_WD26_imp_qnorm <- normalize_by_quantile(data_WD26_log, "WD26_qnorm1.xlsx")
+data_merged_imp_qnorm <- normalize_by_quantile(data_merged_log, "merged_qnorm1.xlsx")
+data_merged_wot_HFCD_imp_qnorm <- normalize_by_quantile(data_merged_wot_log, "merged_wot_qnorm1.xlsx")
+
+data_HFCD_imp_qnorm <- normalize_by_quantile(data_HFCD_log, "HFCD_qnorm1.xlsx")
+data_DEN_imp_qnorm <- normalize_by_quantile(data_DEN_log, "DEN_qnorm1.xlsx")
+data_WD_imp_qnorm <- normalize_by_quantile(data_WD_log, "WD_qnorm1.xlsx")
+data_steatosis_imp_qnorm <- normalize_by_quantile(data_steatosis_log, "steatosis_qnorm1.xlsx")
+data_MASH_imp_qnorm <- normalize_by_quantile(data_MASH_log, "MASH_qnorm1.xlsx")
+data_MASH_HCC_imp_qnorm <- normalize_by_quantile(data_MASH_HCC_log, "MASH_HCC_qnorm1.xlsx")
+data_HCC_imp_qnorm <- normalize_by_quantile(data_HCC_log, "HCC_qnorm1.xlsx")
+```
+
+## Intensity per Sample - normalized quantile
+
+```{r plot_merged_5, echo=FALSE, fig.width=26, fig.height=12}
+
+p5_9 <- generate_graph4(data_merged_imp_qnorm, "All groups")
+p5_9
+```
+
+```{r save_plot_merged_5,  include=FALSE}
+
+ggsave("Intensity qnorm all.jpeg", plot = p5_9, width = 26, height = 12, dpi = 600, units = "in")
+#ggsave("Intensity qnorm all.tiff", plot = p5_9, width = 26, height = 12, dpi = 600, units = "in")
+ggsave("Intensity qnorm all.svg", plot = p5_9, width = 26, height = 12, units = "in")
+```
+
+## Mean Intensity per Sample - normalized quantile
+
+```{r generate_graph_5,  include=FALSE}
+
+# Function to generate scatterplot of mean log2 intensity per sample
+generate_graph5 <- function(df, dataset_name) {
+  palette <- dataset_colors[[dataset_name]]
+  sample_cols <- setdiff(names(df), "Protein.Names")
+  
+  # Compute mean per sample 
+  df_means <- data.frame(
+    Sample = sample_cols,
+    Mean_Intensity = colMeans(df[, sample_cols], na.rm = TRUE)
+  ) %>%
+    mutate(
+      Group_Prefix = sub("^([A-Z0-9]+).*", "\\1", Sample),
+      Group = unname(unlist(group_map[Group_Prefix]))
+    )
+  
+  lev <- if (dataset_name %in% names(order_map)) order_map[[dataset_name]] else names(palette)
+  
+  # enforce group order and compute sample order within groups
+  df_means <- df_means %>%
+    mutate(Group = factor(Group, levels = lev)) %>%
+    arrange(Group, Sample) %>%
+    mutate(Sample = factor(Sample, levels = unique(Sample)))
+  
+  # Plot
+  ggplot(df_means, aes(x = Sample, y = Mean_Intensity, color = Group)) +
+    geom_point(size = 3) +
+    scale_color_manual(values = palette, breaks = lev, drop = FALSE) +
+    labs(
+      title = paste("Mean Log2 Intensity per Sample -", dataset_name),
+      x = "Sample",
+      y = "Mean Intensity",
+      color = "Group"
+    ) +
+    theme_minimal(base_size = 14) +
+    theme(
+      plot.title  = element_text(face = "bold", size = 22),
+      axis.title.x = element_text(size = 18),
+      axis.title.y = element_text(size = 18),
+      axis.text.x  = element_text(angle = 45, hjust = 1, size = 10),
+      axis.text.y  = element_text(size = 15),
+      legend.title = element_text(size = 16),
+      legend.text  = element_text(size = 14)
+    )
+}
+```
+
+```{r plot_merged_5, echo=FALSE, fig.width=24, fig.height=10}
+
+p5_9 <- generate_graph5(data_merged_imp_qnorm, "All groups")
+p5_9
+```
+
+```{r save_plot_merged_5,  include=FALSE}
+
+ggsave("Mean Intensity qnorm all.jpeg", plot = p5_9, width = 24, height = 10, dpi = 600, units = "in")
+#ggsave("Mean Intensity qnorm all.tiff", plot = p5_9, width = 24, height = 10, dpi = 600, units = "in")
+ggsave("Mean Intensity qnorm all.svg", plot = p5_9, width = 24, height = 10, units = "in")
+```
+
+
+# Missing Value imputation
+
+```{r helper_function,  include=FALSE}
+
+# Helper function to apply QRILC imputation while preserving Protein.Names column
+impute_with_names <- function(df_log, output_path = NULL) {
+  X <- as.matrix(df_log[, -1])  
+  res <- impute.QRILC(X)        
+  imputed_matrix <- res[[1]]    
+  
+  # Restore colnames
+  colnames(imputed_matrix) <- colnames(X)
+  
+  # Combine with Protein.Names
+  df_imputed <- cbind(Protein.Names = df_log$Protein.Names, as.data.frame(imputed_matrix))
+  
+   # Save to Excel 
+  if (!is.null(output_path)) {
+    write.xlsx(df_imputed, file = output_path, rowNames = FALSE)
+  }
+  
+  return(df_imputed)
+}
+```
+
+```{r imputation,  include=FALSE}
+
+# Apply QRILC imputation to all log-transformed datasets
+data_HFD_imp             <- impute_with_names(data_HFD_imp_qnorm, "HFD_qnorm.xlsx")
+data_HFCD14_imp          <- impute_with_names(data_HFCD14_imp_qnorm, "HFCD14_qnorm.xlsx")
+data_HFCD24_imp          <- impute_with_names(data_HFCD24_imp_qnorm, "HFCD24_qnorm.xlsx")
+data_DEN3_imp             <- impute_with_names(data_DEN3_imp_qnorm, "DEN3_qnorm.xlsx")
+data_DEN6_imp             <- impute_with_names(data_DEN6_imp_qnorm, "DEN6_qnorm.xlsx")
+data_DEN9_imp             <- impute_with_names(data_DEN9_imp_qnorm, "DEN9_qnorm.xlsx")
+data_WD12_imp            <- impute_with_names(data_WD12_imp_qnorm, "WD12_qnorm.xlsx")
+data_WD26_imp            <- impute_with_names(data_WD26_imp_qnorm, "WD26_qnorm.xlsx")
+data_merged_imp          <- impute_with_names(data_merged_imp_qnorm, "merged_qnorm.xlsx")
+data_merged_wot_HFCD_imp <- impute_with_names(data_merged_imp_qnorm, "merged_wot_qnorm.xlsx")
+
+data_HFCD_imp     <- impute_with_names(data_HFCD_imp_qnorm, "HFCD_qnorm.xlsx")
+data_WD_imp     <- impute_with_names(data_WD_imp_qnorm, "WD_qnorm.xlsx")
+data_DEN_imp     <- impute_with_names(data_DEN_imp_qnorm, "DEN_qnorm.xlsx")
+data_steatosis_imp     <- impute_with_names(data_steatosis_imp_qnorm, "steatosis_qnorm.xlsx")
+data_MASH_imp     <- impute_with_names(data_MASH_imp_qnorm, "MASH_qnorm.xlsx")
+data_MASH_HCC_imp     <- impute_with_names(data_MASH_HCC_imp_qnorm, "MASH_HCC_qnorm.xlsx")
+data_HCC_imp     <- impute_with_names(data_HCC_imp_qnorm, "HCC_qnorm.xlsx")
+```
+
+## Intensity per Sample
+
+```{r plot_merged_6, echo=FALSE, fig.width=26, fig.height=12}
+
+p6_9 <- generate_graph4(data_merged_imp, "All groups")
+p6_9
+```
+
+```{r save_plot_merged_6,  include=FALSE}
+
+ggsave("Intensity all.jpeg", plot = p6_9, width = 26, height = 12, dpi = 600, units = "in")
+#ggsave("Intensity all.tiff", plot = p6_9, width = 26, height = 12, dpi = 600, units = "in")
+ggsave("Intensity all.svg", plot = p6_9, width = 26, height = 12, units = "in")
+```
+
+
+## Mean Intensity per Sample
+
+```{r plot_merged_7, echo=FALSE, fig.width=24, fig.height=10}
+
+p7_9 <- generate_graph5(data_merged_imp, "All groups")
+p7_9
+```
+
+```{r save_plot-merged_7,  include=FALSE}
+
+ggsave("Mean Intensity all.jpeg", plot = p7_9, width = 24, height = 10, dpi = 600, units = "in")
+#ggsave("Mean Intensity all.tiff", plot = p7_9, width = 24, height = 10, dpi = 600, units = "in")
+ggsave("Mean Intensity all.svg", plot = p7_9, width = 24, height = 10, units = "in")
+```
+
+
+# PCA
+
+```{r generate_graph_6,  include=FALSE}
+
+# Function to generate PCA plots per dataset using correct colors and group mapping
+generate_graph6 <- function(df, dataset_name) {
+  palette <- dataset_colors[[dataset_name]]
+
+  # Prepare matrix: remove Protein.Names
+  data_matrix <- as.matrix(df[, -1])
+  rownames(data_matrix) <- df[[1]]
+
+  # Extract sample prefixes before the dot
+  sample_ids <- sub("\\..*", "", colnames(data_matrix))
+  group_vector <- sapply(sample_ids, function(x) group_map[[x]])
+
+  # Metadata
+  metaData <- data.frame(Group = group_vector)
+  rownames(metaData) <- colnames(data_matrix)
+
+  # Perform PCA
+  pca_result <- pcaMethods::pca(t(data_matrix), method = "svd", center = TRUE, scale = "uv")
+  scores_df <- as.data.frame(pca_result@scores)
+  scores_df$Group <- group_vector
+
+  # Plot
+  p <- ggplot(scores_df, aes(x = PC1, y = PC2, color = Group)) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "black") +
+    geom_vline(xintercept = 0, linetype = "dashed", color = "black") +
+    geom_point(size = 5, alpha = 0.9) +
+    scale_color_manual(values = palette) +
+    theme_minimal(base_size = 12) +
+    theme(
+      legend.position = "bottom",
+      legend.text = element_text(size = 14),
+      legend.title = element_blank(),
+      plot.title = element_text(hjust = 0.5, size = 25),
+      panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8),
+      panel.grid.major = element_line(linewidth = 0.3, color = "gray85"),
+      panel.grid.minor = element_blank(),
+      axis.title.x = element_text(size = 18),
+      axis.title.y = element_text(size = 18),
+      axis.text.x = element_text(size = 16),
+      axis.text.y = element_text(size = 16)
+    ) +
+    labs(
+      title = paste("PCA -", dataset_name),
+      x = paste0("PC1 (", round(pca_result@R2[1] * 100, 2), "% variation)"),
+      y = paste0("PC2 (", round(pca_result@R2[2] * 100, 2), "% variation)")
+    )
+
+  return(p)
+}
+```
+
+### Figure 3.4A
+
+```{r plot_merged_8, echo=FALSE, fig.width=12, fig.height=9}
+p8_9 <- generate_graph6(data_merged_imp, "All groups")
+p8_9
+```
+
+```{r save_plot_merged_8,  include=FALSE}
+ggsave("PCA all.jpeg", plot = p8_9, width = 12, height = 9, dpi = 600, units = "in")
+#ggsave("PCA all.tiff", plot = p8_9, width = 12, height = 9, dpi = 600, units = "in")
+ggsave("PCA all.svg", plot = p8_9, width = 12, height = 9, units = "in")
+```
+
+```{r colour_2,  include=FALSE}
+
+dataset_colors2 <- list()
+
+dataset_colors2[["All groups"]] <- c(
+  "CTRL_HFD_16"         = "#FFFF00",
+  "HFD_16"              = "#FFFF00",
+  
+  "CTRL_HFCD_14"        = "#fdbf6f",
+  "HFCD_14"             = "#fdbf6f",
+  
+  "CTRL_HFCD_24"        = "#FFA500",
+  "HFCD_24"             = "#FFA500",
+  
+  "CTRL_DEN_HFD_3M"     = "#56B4E9",
+  "DEN_HFD_3M"          = "#56B4E9",
+  
+  "CTRL_DEN_HFD_6M"     = "#0072B2",
+  "DEN_HFD_6M"          = "#0072B2",
+  
+  "CTRL_DEN_HFD_9M"     = "#003f5c",
+  "DEN_HFD_9M_TUMOR"    = "#4B0082",
+  "DEN_HFD_9M_NO_TUMOR" = "#003f5c",
+  
+  "CTRL_WD_12"          = "#F4A6A6",
+  "WD_12"               = "#F4A6A6",
+  
+  "CTRL_WD_26"          = "#FF6347",
+  "WD_26_NO_PROG"       = "#FF6347",
+  "WD_26_PROG"          = "#D62728",
+  "WD_26_TUMOR"         = "#B2187B"
+)
+
+```
+
+```{r generate_graph6_2,  include=FALSE}
+generate_graph6_2 <- function(df, dataset_name) {
+  palette <- dataset_colors2[[dataset_name]]
+
+  # Prepare matrix: remove Protein.Names 
+  data_matrix <- as.matrix(df[, -1])
+  rownames(data_matrix) <- df[[1]]
+
+  # Extract sample prefixes before the dot
+  sample_ids <- sub("\\..*", "", colnames(data_matrix))
+  group_vector <- sapply(sample_ids, function(x) group_map[[x]])
+
+  # Metadata
+  metaData <- data.frame(Group = group_vector)
+  rownames(metaData) <- colnames(data_matrix)
+
+  # Perform PCA
+  pca_result <- pcaMethods::pca(t(data_matrix), method = "svd", center = TRUE, scale = "uv")
+  scores_df <- as.data.frame(pca_result@scores)
+  scores_df$Group <- group_vector
+
+  # Plot
+  p <- ggplot(scores_df, aes(x = PC1, y = PC2, color = Group)) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "black") +
+    geom_vline(xintercept = 0, linetype = "dashed", color = "black") +
+    geom_point(size = 5, alpha = 0.9) +
+    scale_color_manual(values = palette) +
+    theme_minimal(base_size = 12) +
+    theme(
+      legend.position = "bottom",
+      legend.text = element_text(size = 14),
+      legend.title = element_blank(),
+      plot.title = element_text(hjust = 0.5, size = 25),
+      panel.border = element_rect(color = "black", fill = NA, linewidth = 0.8),
+      panel.grid.major = element_line(linewidth = 0.3, color = "gray85"),
+      panel.grid.minor = element_blank(),
+      axis.title.x = element_text(size = 18),
+      axis.title.y = element_text(size = 18),
+      axis.text.x = element_text(size = 16),
+      axis.text.y = element_text(size = 16)
+    ) +
+    labs(
+      title = paste("PCA -", dataset_name),
+      x = paste0("PC1 (", round(pca_result@R2[1] * 100, 2), "% variation)"),
+      y = paste0("PC2 (", round(pca_result@R2[2] * 100, 2), "% variation)")
+    )
+
+  return(p)
+}
+```
+
+```{r plot_merged_8_2, echo=FALSE, fig.width=12, fig.height=9}
+p8_7_2 <- generate_graph6_2(data_merged_imp, "All groups")
+p8_7_2
+```
+
+```{r save_plot_merged_8_2,  include=FALSE}
+ggsave("PCA all2.jpeg", plot = p8_7_2, width = 12, height = 9, dpi = 600, units = "in")
+#ggsave("PCA all.tiff", plot = p8_7_2, width = 12, height = 9, dpi = 600, units = "in")
+ggsave("PCA all2.svg", plot = p8_7_2, width = 12, height = 9, units = "in")
+```
+
+
+```{r plot_hfd_10, echo=FALSE, fig.width=8, fig.height=5.5}
+p10_1 <- generate_graph6(data_HFD_imp, "HFD")
+p10_1
+```
+
+```{r save_plot_hfd_10,  include=FALSE}
+ggsave("PCA HFD.jpeg", plot = p10_1, width = 6.5, height = 4.5, dpi = 600, units = "in")
+#ggsave("PCA HFD.tiff", plot = p10_1, width = 6.5, height = 4.5, dpi = 600, units = "in")
+ggsave("PCA HFD.svg", plot = p10_1, width = 6.5, height = 4.5, units = "in")
+```
+
+```{r plot_hfcd14_10, echo=FALSE, fig.width=8, fig.height=5.5}
+p10_2 <- generate_graph6(data_HFCD14_imp, "HFCD14")
+p10_2
+```
+
+```{r save_plot_hfcd14_10,  include=FALSE}
+ggsave("PCA HFCD14.jpeg", plot = p10_2, width = 6.5, height = 4.5, dpi = 600, units = "in")
+#ggsave("PCA HFCD14.tiff", plot = p10_2, width = 6.5, height = 4.5, dpi = 600, units = "in")
+ggsave("PCA HFCD14.svg", plot = p10_2, width = 6.5, height = 4.5, units = "in")
+```
+
+```{r plot_hfcd24_10, echo=FALSE, fig.width=8, fig.height=5.5}
+p10_3 <- generate_graph6(data_HFCD24_imp, "HFCD24")
+p10_3
+```
+
+```{r save_plot_hfcd24_10,  include=FALSE}
+ggsave("PCA HFCD24.jpeg", plot = p10_3, width = 6.5, height = 4.5, dpi = 600, units = "in")
+#ggsave("PCA HFCD24.tiff", plot = p10_3, width = 6.5, height = 4.5, dpi = 600, units = "in")
+ggsave("PCA HFCD24.svg", plot = p10_3, width = 6.5, height = 4.5, units = "in")
+```
+
+```{r plot_den3_10, echo=FALSE, fig.width=8, fig.height=5.5}
+p10_4 <- generate_graph6(data_DEN3_imp, "DEN3")
+p10_4
+```
+
+```{r save_plot_den3_10,  include=FALSE}
+ggsave("PCA DEN3.jpeg", plot = p10_4, width = 6.5, height = 4.5, dpi = 600, units = "in")
+#ggsave("PCA DEN3.tiff", plot = p10_4, width = 6.5, height = 4.5, dpi = 600, units = "in")
+ggsave("PCA DEN3.svg", plot = p10_4, width = 6.5, height = 4.5, units = "in")
+```
+
+```{r plot_den6_10, echo=FALSE, fig.width=8, fig.height=5.5}
+p10_5 <- generate_graph6(data_DEN6_imp, "DEN6")
+p10_5
+```
+
+```{r save_plot_den6_10,  include=FALSE}
+ggsave("PCA DEN6.jpeg", plot = p10_5, width = 6.5, height = 4.5, dpi = 600, units = "in")
+#ggsave("PCA DEN6.tiff", plot = p10_5, width = 6.5, height = 4.5, dpi = 600, units = "in")
+ggsave("PCA DEN6.svg", plot = p10_5, width = 6.5, height = 4.5, units = "in")
+```
+
+```{r plot_den9_10, echo=FALSE, fig.width=8, fig.height=5.5}
+p10_6 <- generate_graph6(data_DEN9_imp, "DEN9")
+p10_6
+```
+
+```{r save_plot_den9_10,  include=FALSE}
+ggsave("PCA DEN9.jpeg", plot = p10_6, width = 6.5, height = 4.5, dpi = 600, units = "in")
+#ggsave("PCA DEN9.tiff", plot = p10_6, width = 6.5, height = 4.5, dpi = 600, units = "in")
+ggsave("PCA DEN9.svg", plot = p10_6, width = 6.5, height = 4.5, units = "in")
+```
+
+```{r plot_wd12_10, echo=FALSE, fig.width=8, fig.height=5.5}
+p10_7 <- generate_graph6(data_WD12_imp, "WD12")
+p10_7
+```
+
+```{r save_plot_wd12_10,  include=FALSE}
+ggsave("PCA WD12.jpeg", plot = p10_7, width = 6.5, height = 4.5, dpi = 600, units = "in")
+#ggsave("PCA WD12.tiff", plot = p10_7, width = 6.5, height = 4.5, dpi = 600, units = "in")
+ggsave("PCA WD12.svg", plot = p10_7, width = 6.5, height = 4.5, units = "in")
+```
+
+```{r plot_wd26_10, echo=FALSE, fig.width=8, fig.height=5.5}
+p10_8 <- generate_graph6(data_WD26_imp, "WD26")
+p10_8
+```
+
+```{r save_plot_wd26_10,  include=FALSE}
+ggsave("PCA WD26.jpeg", plot = p10_8, width = 6.5, height = 4.5, dpi = 600, units = "in")
+#ggsave("PCA WD26.tiff", plot = p10_8, width = 6.5, height = 4.5, dpi = 600, units = "in")
+ggsave("PCA WD26.svg", plot = p10_8, width = 6.5, height = 4.5, units = "in")
+```

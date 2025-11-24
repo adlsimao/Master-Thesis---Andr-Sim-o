@@ -1,0 +1,2179 @@
+---
+title: "DEMs"
+output:
+  html_document: default
+  rmarkdown::pdf_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(ggplot2)
+library(readxl)
+library(dplyr)
+library(writexl)
+library(DESeq2)
+library(openxlsx)
+library(tidyHeatmap)
+library(tibble)
+library(grid)
+library(pheatmap)
+```
+
+```{r load_data, include=FALSE}
+# Load data
+setwd("~/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise")
+
+data_geral <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_merged_imp.xlsx", sheet = "Sheet1")
+
+data_HFD <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_HFD_imp.xlsx", sheet = "Sheet1")
+data_HFCD14 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_HFCD14_imp.xlsx", sheet = "Sheet1")
+data_HFCD24 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_HFCD24_imp.xlsx", sheet = "Sheet1")
+data_DEN3 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_DEN3_imp.xlsx", sheet = "Sheet1")
+data_DEN6 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_DEN6_imp.xlsx", sheet = "Sheet1")
+data_DEN9 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_DEN9_imp.xlsx", sheet = "Sheet1")
+data_WD12 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_WD12_imp.xlsx", sheet = "Sheet1")
+data_WD26 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_WD26_imp.xlsx", sheet = "Sheet1")
+
+data_HFCD <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_HFCD_imp.xlsx", sheet = "Sheet1")
+data_DEN <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_DEN_imp.xlsx", sheet = "Sheet1")
+data_WD <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_WD_imp.xlsx", sheet = "Sheet1")
+data_steatosis <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_steatosis_imp.xlsx", sheet = "Sheet1")
+data_MASH <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_MASH_imp.xlsx", sheet = "Sheet1")
+data_MASH_HCC <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_MASH_HCC_imp.xlsx", sheet = "Sheet1")
+data_HCC <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/Metabolomica/Metabolomica_analise/Dados normalizados/data_HCC_imp.xlsx", sheet = "Sheet1")
+```
+
+# Differention expression analysis
+
+## HFD 16 weeks
+
+```{r comparation_1_HFD_vs_control, include=FALSE}
+
+# Select columns corresponding to Control and HFD16w groups
+control_cols_HFD <- grep("^X1\\.", names(data_HFD), value = TRUE)  # Control group
+hfd_cols     <- grep("^X3\\.", names(data_HFD), value = TRUE)  # HFD16w group
+
+# Subset data to include only metabolites names and relevant samples
+data_HFD_DE <- data_HFD[, c("Metabolites", control_cols_HFD, hfd_cols)]
+
+# Store original metabolites names and create clean unique rownames
+metabolites_names_HFD <- data_HFD_DE$Metabolites
+rownames(data_HFD_DE) <- make.names(metabolites_names_HFD, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_HFD <- as.matrix(data_HFD_DE[, -1]) 
+
+# Create sample condition metadata
+sample_conditions_HFD <- c(rep("Control", length(control_cols_HFD)),
+                           rep("HFD16w", length(hfd_cols)))
+colData_HFD <- data.frame(
+  row.names = colnames(expr_matrix_HFD),
+  condition = factor(sample_conditions_HFD, levels = c("Control", "HFD16w"))
+)
+
+# Create the design matrix for limma
+design_HFD <- model.matrix(~0 + condition, data = colData_HFD)
+colnames(design_HFD) <- levels(colData_HFD$condition)
+
+# Fit linear model to expression matrix
+fit_HFD <- lmFit(expr_matrix_HFD, design_HFD)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_HFD <- makeContrasts(HFD16w_vs_Control = HFD16w - Control, levels = design_HFD)
+
+# Apply contrast and empirical Bayes moderation
+fit_HFD2 <- contrasts.fit(fit_HFD, contrast_matrix_HFD)
+fit_HFD2 <- eBayes(fit_HFD2)
+
+# Extract differential expression results
+res_HFD <- topTable(fit_HFD2,
+                    coef = "HFD16w_vs_Control",
+                    number = Inf,
+                    adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_HFD$Metabolites <- metabolites_names_HFD[as.numeric(rownames(res_HFD))]
+res_HFD <- res_HFD[, c("Metabolites", setdiff(names(res_HFD), "Metabolites"))]
+res_HFD <- res_HFD[order(res_HFD$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_HFD, "DEmetabolites_HFD.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolites Expression Summary - HFD16w vs Control:\n",
+    "- Upregulated (logFC > 0):", sum(res_HFD$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_HFD$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_HFD$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_HFD$logFC > 0 & res_HFD$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_HFD$logFC < 0 & res_HFD$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_HFD$logFC > 1 & res_HFD$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_HFD$logFC < -1 & res_HFD$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## HFCD 14 weeks
+
+```{r comparation_2_HFCD14_vs_control, include=FALSE}
+# Select columns from each groups
+control_cols_HFCD14 <- grep("^H1\\.", names(data_HFCD14), value = TRUE)  # Control group
+hfcd14_cols     <- grep("^H4\\.", names(data_HFCD14), value = TRUE)  # HFCD14w group
+
+# Subset data to include only protein names and relevant samples
+data_HFCD14_DE <- data_HFCD14[, c("Metabolites", control_cols_HFCD14, hfcd14_cols)]
+
+# Store original protein names and create clean unique rownames
+metabolites_names_HFCD14 <- data_HFCD14_DE$Metabolites
+rownames(data_HFCD14_DE) <- make.names(metabolites_names_HFCD14, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_HFCD14 <- as.matrix(data_HFCD14_DE[, -1])
+
+# Create sample condition metadata
+sample_conditions_HFCD14 <- c(rep("Control", length(control_cols_HFCD14)),
+                           rep("HFCD14w", length(hfcd14_cols)))
+colData_HFCD14 <- data.frame(
+  row.names = colnames(expr_matrix_HFCD14),
+  condition = factor(sample_conditions_HFCD14, levels = c("Control", "HFCD14w"))
+)
+
+# Create the design matrix for limma
+design_HFCD14 <- model.matrix(~0 + condition, data = colData_HFCD14)
+colnames(design_HFCD14) <- levels(colData_HFCD14$condition)
+
+# Fit linear model to expression matrix
+fit_HFCD14 <- lmFit(expr_matrix_HFCD14, design_HFCD14)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_HFCD14 <- makeContrasts(HFCD14w_vs_Control = HFCD14w - Control, levels = design_HFCD14)
+
+# Apply contrast and empirical Bayes moderation
+fit_HFCD142 <- contrasts.fit(fit_HFCD14, contrast_matrix_HFCD14)
+fit_HFCD142 <- eBayes(fit_HFCD142)
+
+# Extract differential expression results
+res_HFCD14 <- topTable(fit_HFCD142,
+                    coef = "HFCD14w_vs_Control",
+                    number = Inf,
+                    adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_HFCD14$Metabolites <- metabolites_names_HFCD14[as.numeric(rownames(res_HFCD14))]
+res_HFCD14 <- res_HFCD14[, c("Metabolites", setdiff(names(res_HFCD14), "Metabolites"))]
+res_HFCD14 <- res_HFCD14[order(res_HFCD14$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_HFCD14, "DEmetabolites_HFCD14.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolites Expression Summary - HFCD14w vs Control:\n",
+    "- Upregulated (logFC > 0):", sum(res_HFCD14$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_HFCD14$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_HFCD14$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_HFCD14$logFC > 0 & res_HFCD14$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_HFCD14$logFC < 0 & res_HFCD14$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_HFCD14$logFC > 1 & res_HFCD14$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_HFCD14$logFC < -1 & res_HFCD14$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## HFCD 24 weeks
+
+```{r comparation_3_HFCD24_vs_control, include=FALSE}
+# Select columns from each groups
+control_cols_HFCD24 <- grep("^H8\\.", names(data_HFCD24), value = TRUE)  # Control group
+hfcd24_cols     <- grep("^H11\\.", names(data_HFCD24), value = TRUE)  # HFCD24w group
+
+# Subset data to include only protein names and relevant samples
+data_HFCD24_DE <- data_HFCD24[, c("Metabolites", control_cols_HFCD24, hfcd24_cols)]
+
+# Store original protein names and create clean unique rownames
+metabolites_names_HFCD24 <- data_HFCD24_DE$Metabolites
+rownames(data_HFCD24_DE) <- make.names(metabolites_names_HFCD24, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_HFCD24 <- as.matrix(data_HFCD24_DE[, -1]) 
+
+# Create sample condition metadata
+sample_conditions_HFCD24 <- c(rep("Control", length(control_cols_HFCD24)),
+                           rep("HFCD24w", length(hfcd24_cols)))
+colData_HFCD24 <- data.frame(
+  row.names = colnames(expr_matrix_HFCD24),
+  condition = factor(sample_conditions_HFCD24, levels = c("Control", "HFCD24w"))
+)
+
+# Create the design matrix for limma
+design_HFCD24 <- model.matrix(~0 + condition, data = colData_HFCD24)
+colnames(design_HFCD24) <- levels(colData_HFCD24$condition)
+
+# Fit linear model to expression matrix
+fit_HFCD24 <- lmFit(expr_matrix_HFCD24, design_HFCD24)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_HFCD24 <- makeContrasts(HFCD24w_vs_Control = HFCD24w - Control, levels = design_HFCD24)
+
+# Apply contrast and empirical Bayes moderation
+fit_HFCD242 <- contrasts.fit(fit_HFCD24, contrast_matrix_HFCD24)
+fit_HFCD242 <- eBayes(fit_HFCD242)
+
+# Extract differential expression results
+res_HFCD24 <- topTable(fit_HFCD242,
+                    coef = "HFCD24w_vs_Control",
+                    number = Inf,
+                    adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_HFCD24$Metabolites <- metabolites_names_HFCD24[as.numeric(rownames(res_HFCD24))]
+res_HFCD24 <- res_HFCD24[, c("Metabolites", setdiff(names(res_HFCD24), "Metabolites"))]
+res_HFCD24 <- res_HFCD24[order(res_HFCD24$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_HFCD24, "DEmetabolites_HFCD24.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolite Expression Summary - HFCD24w vs Control:\n",
+    "- Upregulated (logFC > 0):", sum(res_HFCD24$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_HFCD24$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_HFCD24$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_HFCD24$logFC > 0 & res_HFCD24$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_HFCD24$logFC < 0 & res_HFCD24$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_HFCD24$logFC > 1 & res_HFCD24$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_HFCD24$logFC < -1 & res_HFCD24$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## DEN 3 months
+
+```{r comparation_4_DEN3_vs_control, include=FALSE}
+# Select columns from each groups
+control_cols_DEN3 <- grep("^D1\\.", names(data_DEN3), value = TRUE)  # Control group
+den3_cols     <- grep("^D2\\.", names(data_DEN3), value = TRUE)  # HFCD24w group
+
+# Subset data to include only METABOLITES names and relevant samples
+data_DEN3_DE <- data_DEN3[, c("Metabolites", control_cols_DEN3, den3_cols)]
+
+# Store original protein names and create clean unique rownames
+metabolites_names_DEN3 <- data_DEN3_DE$Metabolites
+rownames(data_DEN3_DE) <- make.names(metabolites_names_DEN3, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_DEN3 <- as.matrix(data_DEN3_DE[, -1]) 
+
+# Create sample condition metadata
+sample_conditions_DEN3 <- c(rep("Control", length(control_cols_DEN3)),
+                           rep("DEN3", length(den3_cols)))
+colData_DEN3 <- data.frame(
+  row.names = colnames(expr_matrix_DEN3),
+  condition = factor(sample_conditions_DEN3, levels = c("Control", "DEN3"))
+)
+
+# Create the design matrix for limma
+design_DEN3 <- model.matrix(~0 + condition, data = colData_DEN3)
+colnames(design_DEN3) <- levels(colData_DEN3$condition)
+
+# Fit linear model to expression matrix
+fit_DEN3 <- lmFit(expr_matrix_DEN3, design_DEN3)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_DEN3 <- makeContrasts(DEN3_vs_Control = DEN3 - Control, levels = design_DEN3)
+
+# Apply contrast and empirical Bayes moderation
+fit_DEN32 <- contrasts.fit(fit_DEN3, contrast_matrix_DEN3)
+fit_DEN32 <- eBayes(fit_DEN32)
+
+# Extract differential expression results
+res_DEN3 <- topTable(fit_DEN32,
+                    coef = "DEN3_vs_Control",
+                    number = Inf,
+                    adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_DEN3$Metabolites <- metabolites_names_DEN3[as.numeric(rownames(res_DEN3))]
+res_DEN3 <- res_DEN3[, c("Metabolites", setdiff(names(res_DEN3), "Metabolites"))]
+res_DEN3 <- res_DEN3[order(res_DEN3$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_DEN3, "DEmetabolites_DEN3.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolite Expression Summary - DEN3 vs Control:\n",
+    "- Upregulated (logFC > 0):", sum(res_DEN3$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_DEN3$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_DEN3$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_DEN3$logFC > 0 & res_DEN3$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_DEN3$logFC < 0 & res_DEN3$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_DEN3$logFC > 1 & res_DEN3$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_DEN3$logFC < -1 & res_DEN3$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## DEN 6 months
+
+```{r comparation_5_DEN6_vs_control, include=FALSE}
+# Select columns from each groups
+control_cols_DEN6 <- grep("^D3\\.", names(data_DEN6), value = TRUE)  # Control group
+den6_cols     <- grep("^D4\\.", names(data_DEN6), value = TRUE)  # DEN6 group
+
+# Subset data to include only protein names and relevant samples
+data_DEN6_DE <- data_DEN6[, c("Metabolites", control_cols_DEN6, den6_cols)]
+
+# Store original protein names and create clean unique rownames
+metabolites_names_DEN6 <- data_DEN6_DE$Metabolites
+rownames(data_DEN6_DE) <- make.names(metabolites_names_DEN6, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_DEN6 <- as.matrix(data_DEN6_DE[, -1]) 
+
+# Create sample condition metadata
+sample_conditions_DEN6 <- c(rep("Control", length(control_cols_DEN6)),
+                           rep("DEN6", length(den6_cols)))
+colData_DEN6 <- data.frame(
+  row.names = colnames(expr_matrix_DEN6),
+  condition = factor(sample_conditions_DEN6, levels = c("Control", "DEN6"))
+)
+
+# Create the design matrix for limma
+design_DEN6 <- model.matrix(~0 + condition, data = colData_DEN6)
+colnames(design_DEN6) <- levels(colData_DEN6$condition)
+
+# Fit linear model to expression matrix
+fit_DEN6 <- lmFit(expr_matrix_DEN6, design_DEN6)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_DEN6 <- makeContrasts(DEN6_vs_Control = DEN6 - Control, levels = design_DEN6)
+
+# Apply contrast and empirical Bayes moderation
+fit_DEN62 <- contrasts.fit(fit_DEN6, contrast_matrix_DEN6)
+fit_DEN62 <- eBayes(fit_DEN62)
+
+# Extract differential expression results
+res_DEN6 <- topTable(fit_DEN62,
+                    coef = "DEN6_vs_Control",
+                    number = Inf,
+                    adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_DEN6$Metabolites <- metabolites_names_DEN6[as.numeric(rownames(res_DEN6))]
+res_DEN6 <- res_DEN6[, c("Metabolites", setdiff(names(res_DEN6), "Metabolites"))]
+res_DEN6 <- res_DEN6[order(res_DEN6$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_DEN6, "DEmetabolites_DEN6.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolite Expression Summary - DEN6 vs Control:\n",
+    "- Upregulated (logFC > 0):", sum(res_DEN6$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_DEN6$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_DEN6$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_DEN6$logFC > 0 & res_DEN6$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_DEN6$logFC < 0 & res_DEN6$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_DEN6$logFC > 1 & res_DEN6$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_DEN6$logFC < -1 & res_DEN6$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## WD 12 weeks
+
+```{r comparation_6_WD12_vs_control, include=FALSE}
+# Select columns from each groups
+control_cols_WD12 <- grep("^M1\\.", names(data_WD12), value = TRUE)  # Control group
+wd12_cols     <- grep("^M3\\.", names(data_WD12), value = TRUE)  # WD12 group
+
+# Subset data to include only protein names and relevant samples
+data_WD12_DE <- data_WD12[, c("Metabolites", control_cols_WD12, wd12_cols)]
+
+# Store original protein names and create clean unique rownames
+metabolites_names_WD12 <- data_WD12_DE$Metabolites
+rownames(data_WD12_DE) <- make.names(metabolites_names_WD12, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_WD12 <- as.matrix(data_WD12_DE[, -1])
+
+# Create sample condition metadata
+sample_conditions_WD12 <- c(rep("Control", length(control_cols_WD12)),
+                           rep("WD12", length(wd12_cols)))
+colData_WD12 <- data.frame(
+  row.names = colnames(expr_matrix_WD12),
+  condition = factor(sample_conditions_WD12, levels = c("Control", "WD12"))
+)
+
+# Create the design matrix for limma
+design_WD12 <- model.matrix(~0 + condition, data = colData_WD12)
+colnames(design_WD12) <- levels(colData_WD12$condition)
+
+# Fit linear model to expression matrix
+fit_WD12 <- lmFit(expr_matrix_WD12, design_WD12)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_WD12 <- makeContrasts(WD12_vs_Control = WD12 - Control, levels = design_WD12)
+
+# Apply contrast and empirical Bayes moderation
+fit_WD122 <- contrasts.fit(fit_WD12, contrast_matrix_WD12)
+fit_WD122 <- eBayes(fit_WD122)
+
+# Extract differential expression results
+res_WD12 <- topTable(fit_WD122,
+                    coef = "WD12_vs_Control",
+                    number = Inf,
+                    adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_WD12$Metabolites <- metabolites_names_WD12[as.numeric(rownames(res_WD12))]
+res_WD12 <- res_WD12[, c("Metabolites", setdiff(names(res_WD12), "Metabolites"))]
+res_WD12 <- res_WD12[order(res_WD12$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_WD12, "DEmetabolites_WD12.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolite Expression Summary - WD12 vs Control:\n",
+    "- Upregulated (logFC > 0):", sum(res_WD12$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_WD12$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_WD12$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_WD12$logFC > 0 & res_WD12$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_WD12$logFC < 0 & res_WD12$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_WD12$logFC > 1 & res_WD12$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_WD12$logFC < -1 & res_WD12$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## DEN 9 months
+
+### No tumor vs Control
+
+```{r comparation_7_DEN9_no_tumor_vs_control, include=FALSE}
+# Select columns from each groups
+control_cols_DEN9 <- grep("^D5\\.", names(data_DEN9), value = TRUE)  # Control group
+den9_cols     <- grep("^D7\\.", names(data_DEN9), value = TRUE)  # DEN9 group - No Tumor
+
+# Subset data to include only protein names and relevant samples
+data_DEN9_DE <- data_DEN9[, c("Metabolites", control_cols_DEN9, den9_cols)]
+
+# Store original protein names and create clean unique rownames
+metabolites_names_DEN9 <- data_DEN9_DE$Metabolites
+rownames(data_DEN9_DE) <- make.names(metabolites_names_DEN9, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_DEN9 <- as.matrix(data_DEN9_DE[, -1]) 
+
+# Create sample condition metadata
+sample_conditions_DEN9 <- c(rep("Control", length(control_cols_DEN9)),
+                           rep("DEN9_No_Tumor", length(den9_cols)))
+colData_DEN9 <- data.frame(
+  row.names = colnames(expr_matrix_DEN9),
+  condition = factor(sample_conditions_DEN9, levels = c("Control", "DEN9_No_Tumor"))
+)
+
+# Create the design matrix for limma
+design_DEN9 <- model.matrix(~0 + condition, data = colData_DEN9)
+colnames(design_DEN9) <- levels(colData_DEN9$condition)
+
+# Fit linear model to expression matrix
+fit_DEN9 <- lmFit(expr_matrix_DEN9, design_DEN9)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_DEN9 <- makeContrasts(DEN9_No_Tumor_vs_Control = DEN9_No_Tumor - Control, levels = design_DEN9)
+
+# Apply contrast and empirical Bayes moderation
+fit_DEN92 <- contrasts.fit(fit_DEN9, contrast_matrix_DEN9)
+fit_DEN92 <- eBayes(fit_DEN92)
+
+# Extract differential expression results
+res_DEN9 <- topTable(fit_DEN92,
+                    coef = "DEN9_No_Tumor_vs_Control",
+                    number = Inf,
+                    adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_DEN9$Metabolites <- metabolites_names_DEN9[as.numeric(rownames(res_DEN9))]
+res_DEN9 <- res_DEN9[, c("Metabolites", setdiff(names(res_DEN9), "Metabolites"))]
+res_DEN9 <- res_DEN9[order(res_DEN9$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_DEN9, "DEmetabolites_DEN9_No_Tumor_vs_Control.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolite Expression Summary - DEN9 - No Tumor vs Control:\n",
+    "- Upregulated (logFC > 0):", sum(res_DEN9$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_DEN9$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_DEN9$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_DEN9$logFC > 0 & res_DEN9$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_DEN9$logFC < 0 & res_DEN9$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_DEN9$logFC > 1 & res_DEN9$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_DEN9$logFC < -1 & res_DEN9$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+### Tumor vs Control
+
+```{r comparation_8_DEN9_tumor_vs_control, include=FALSE}
+# Select columns from each groups
+control_cols_DEN9 <- grep("^D5\\.", names(data_DEN9), value = TRUE)  # Control group
+den9_cols     <- grep("^D7\\.", names(data_DEN9), value = TRUE)  # DEN9 group - No Tumor
+tumorDEN_cols <- grep("^D6\\.", names(data_DEN9), value = TRUE)
+
+# Subset data to include only protein names and relevant samples
+data_DEN9_Tumor_DE <- data_DEN9[, c("Metabolites", control_cols_DEN9, tumorDEN_cols)]
+
+# Store original protein names and create clean unique rownames
+metabolites_names_DEN9_Tumor <- data_DEN9_Tumor_DE$Metabolites
+rownames(data_DEN9_Tumor_DE) <- make.names(metabolites_names_DEN9_Tumor, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_DEN9_Tumor <- as.matrix(data_DEN9_Tumor_DE[, -1])
+
+# Create sample condition metadata
+sample_conditions_DEN9_Tumor <- c(rep("Control", length(control_cols_DEN9)),
+                                  rep("DEN9_Tumor", length(tumorDEN_cols)))
+colData_DEN9_Tumor <- data.frame(
+  row.names = colnames(expr_matrix_DEN9_Tumor),
+  condition = factor(sample_conditions_DEN9_Tumor, levels = c("Control", "DEN9_Tumor"))
+)
+
+# Create the design matrix for limma
+design_DEN9_Tumor <- model.matrix(~0 + condition, data = colData_DEN9_Tumor)
+colnames(design_DEN9_Tumor) <- levels(colData_DEN9_Tumor$condition)
+
+# Fit linear model to expression matrix
+fit_DEN9_Tumor <- lmFit(expr_matrix_DEN9_Tumor, design_DEN9_Tumor)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_DEN9_Tumor <- makeContrasts(DEN9_Tumor_vs_Control = DEN9_Tumor - Control,
+                                            levels = design_DEN9_Tumor)
+
+# Apply contrast and empirical Bayes moderation
+fit_DEN9_Tumor2 <- contrasts.fit(fit_DEN9_Tumor, contrast_matrix_DEN9_Tumor)
+fit_DEN9_Tumor2 <- eBayes(fit_DEN9_Tumor2)
+
+# Extract differential expression results
+res_DEN9_Tumor <- topTable(fit_DEN9_Tumor2,
+                           coef = "DEN9_Tumor_vs_Control",
+                           number = Inf,
+                           adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_DEN9_Tumor$Metabolites <- metabolites_names_DEN9_Tumor[as.numeric(rownames(res_DEN9_Tumor))]
+res_DEN9_Tumor <- res_DEN9_Tumor[, c("Metabolites", setdiff(names(res_DEN9_Tumor), "Metabolites"))]
+res_DEN9_Tumor <- res_DEN9_Tumor[order(res_DEN9_Tumor$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_DEN9_Tumor, "DEmetabolites_DEN9_Tumor_vs_Control.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolite Expression Summary - DEN9 Tumor vs Control:\n",
+    "- Upregulated (logFC > 0):", sum(res_DEN9_Tumor$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_DEN9_Tumor$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_DEN9_Tumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_DEN9_Tumor$logFC > 0 & res_DEN9_Tumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_DEN9_Tumor$logFC < 0 & res_DEN9_Tumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_DEN9_Tumor$logFC > 1 & res_DEN9_Tumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_DEN9_Tumor$logFC < -1 & res_DEN9_Tumor$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+### Tumor vs Adjacent
+
+```{r comparation_9_DEN9_tumor_vs_adjacent, include=FALSE}
+# Select columns from each groups
+control_cols_DEN9 <- grep("^D5\\.", names(data_DEN9), value = TRUE)  # Control group
+den9_cols     <- grep("^D7\\.", names(data_DEN9), value = TRUE)  # DEN9 group - No Tumor
+tumorDEN_cols <- grep("^D6\\.", names(data_DEN9), value = TRUE)
+
+# Subset data to include only protein names and relevant samples
+data_DEN9_Tumor_vs_NoTumor <- data_DEN9[, c("Metabolites", tumorDEN_cols, den9_cols)]
+
+# Store original protein names and create clean unique rownames
+metabolites_names_DEN9_Tumor_vs_NoTumor <- data_DEN9_Tumor_vs_NoTumor$Metabolites
+rownames(data_DEN9_Tumor_vs_NoTumor) <- make.names(metabolites_names_DEN9_Tumor_vs_NoTumor, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_DEN9_Tumor_vs_NoTumor <- as.matrix(data_DEN9_Tumor_vs_NoTumor[, -1]) 
+
+# Create sample condition metadata
+sample_conditions_DEN9_Tumor_vs_NoTumor <- c(rep("Tumor", length(tumorDEN_cols)),
+                                             rep("No_Tumor", length(den9_cols)))
+colData_DEN9_Tumor_vs_NoTumor <- data.frame(
+  row.names = colnames(expr_matrix_DEN9_Tumor_vs_NoTumor),
+  condition = factor(sample_conditions_DEN9_Tumor_vs_NoTumor, levels = c("No_Tumor", "Tumor"))
+)
+
+# Create the design matrix for limma
+design_DEN9_Tumor_vs_NoTumor <- model.matrix(~0 + condition, data = colData_DEN9_Tumor_vs_NoTumor)
+colnames(design_DEN9_Tumor_vs_NoTumor) <- levels(colData_DEN9_Tumor_vs_NoTumor$condition)
+
+# Fit linear model to expression matrix
+fit_DEN9_Tumor_vs_NoTumor <- lmFit(expr_matrix_DEN9_Tumor_vs_NoTumor, design_DEN9_Tumor_vs_NoTumor)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_DEN9_Tumor_vs_NoTumor <- makeContrasts(Tumor_vs_No_Tumor = Tumor - No_Tumor,
+                                                       levels = design_DEN9_Tumor_vs_NoTumor)
+
+# Apply contrast and empirical Bayes moderation
+fit_DEN9_Tumor_vs_NoTumor2 <- contrasts.fit(fit_DEN9_Tumor_vs_NoTumor, contrast_matrix_DEN9_Tumor_vs_NoTumor)
+fit_DEN9_Tumor_vs_NoTumor2 <- eBayes(fit_DEN9_Tumor_vs_NoTumor2)
+
+# Extract differential expression results
+res_DEN9_Tumor_vs_NoTumor <- topTable(fit_DEN9_Tumor_vs_NoTumor2,
+                                      coef = "Tumor_vs_No_Tumor",
+                                      number = Inf,
+                                      adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_DEN9_Tumor_vs_NoTumor$Metabolites <- metabolites_names_DEN9_Tumor_vs_NoTumor[as.numeric(rownames(res_DEN9_Tumor_vs_NoTumor))]
+res_DEN9_Tumor_vs_NoTumor <- res_DEN9_Tumor_vs_NoTumor[, c("Metabolites", setdiff(names(res_DEN9_Tumor_vs_NoTumor), "Metabolites"))]
+res_DEN9_Tumor_vs_NoTumor <- res_DEN9_Tumor_vs_NoTumor[order(res_DEN9_Tumor_vs_NoTumor$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_DEN9_Tumor_vs_NoTumor, "DEmetabolites_DEN9_Tumor_vs_NoTumor.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolite Expression Summary - DEN9 Tumor vs No Tumor:\n",
+    "- Upregulated (logFC > 0):", sum(res_DEN9_Tumor_vs_NoTumor$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_DEN9_Tumor_vs_NoTumor$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_DEN9_Tumor_vs_NoTumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_DEN9_Tumor_vs_NoTumor$logFC > 0 & res_DEN9_Tumor_vs_NoTumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_DEN9_Tumor_vs_NoTumor$logFC < 0 & res_DEN9_Tumor_vs_NoTumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_DEN9_Tumor_vs_NoTumor$logFC > 1 & res_DEN9_Tumor_vs_NoTumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_DEN9_Tumor_vs_NoTumor$logFC < -1 & res_DEN9_Tumor_vs_NoTumor$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## WD 26 weeks
+
+### No tumor vs Control
+
+```{r comparation_10_WD26_no_tumor_vs_control, include=FALSE}
+# Select columns from each groups
+control_cols_WD26 <- grep("^M5\\.", names(data_WD26), value = TRUE)  # Control group
+adjacent_cols_WD26     <- grep("^M8\\.", names(data_WD26), value = TRUE)  # DEN9 group - No Tumor
+
+# Subset data to include only protein names and relevant samples
+data_WD26_DE <- data_WD26[, c("Metabolites", control_cols_WD26, adjacent_cols_WD26)]
+
+# Store original protein names and create clean unique rownames
+metabolites_names_WD26 <- data_WD26_DE$Metabolites
+rownames(data_WD26_DE) <- make.names(metabolites_names_WD26, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_WD26 <- as.matrix(data_WD26_DE[, -1]) 
+
+# Create sample condition metadata
+sample_conditions_WD26 <- c(rep("Control", length(control_cols_WD26)),
+                           rep("WD26_No_Tumor", length(adjacent_cols_WD26)))
+colData_WD26 <- data.frame(
+  row.names = colnames(expr_matrix_WD26),
+  condition = factor(sample_conditions_WD26, levels = c("Control", "WD26_No_Tumor"))
+)
+
+# Create the design matrix for limma
+design_WD26 <- model.matrix(~0 + condition, data = colData_WD26)
+colnames(design_WD26) <- levels(colData_WD26$condition)
+
+# Fit linear model to expression matrix
+fit_WD26 <- lmFit(expr_matrix_WD26, design_WD26)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_WD26 <- makeContrasts(WD26_No_Tumor_vs_Control = WD26_No_Tumor - Control, levels = design_WD26)
+
+# Apply contrast and empirical Bayes moderation
+fit_WD262 <- contrasts.fit(fit_WD26, contrast_matrix_WD26)
+fit_WD262 <- eBayes(fit_WD262)
+
+# Extract differential expression results
+res_WD26 <- topTable(fit_WD262,
+                    coef = "WD26_No_Tumor_vs_Control",
+                    number = Inf,
+                    adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_WD26$Metabolites <- metabolites_names_WD26[as.numeric(rownames(res_WD26))]
+res_WD26 <- res_WD26[, c("Metabolites", setdiff(names(res_WD26), "Metabolites"))]
+res_WD26 <- res_WD26[order(res_WD26$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_WD26, "DEmetabolites_WD26_No_Tumor_vs_Control.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolite Expression Summary - WD26 - No Tumor vs Control:\n",
+    "- Upregulated (logFC > 0):", sum(res_WD26$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_WD26$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_WD26$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_WD26$logFC > 0 & res_WD26$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_WD26$logFC < 0 & res_WD26$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_WD26$logFC > 1 & res_WD26$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_WD26$logFC < -1 & res_WD26$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+### Tumor vs Control
+
+```{r comparation_11_WD26_tumor_vs_control, include=FALSE}
+# Select columns from each groups
+control_cols_WD26 <- grep("^M5\\.", names(data_WD26), value = TRUE)  # Control group
+tumor_cols_WD26   <- grep("^M9\\.", names(data_WD26), value = TRUE)  # Tumor samples
+
+# Subset data to include only protein names and relevant samples
+data_WD26_TC <- data_WD26[, c("Metabolites", tumor_cols_WD26, control_cols_WD26)]
+
+# Store original protein names and create clean unique rownames
+metabolites_names_WD26_TC <- data_WD26_TC$Metabolites
+rownames(data_WD26_TC) <- make.names(metabolites_names_WD26_TC, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_WD26_TC <- as.matrix(data_WD26_TC[, -1]) 
+
+# Create sample condition metadata
+sample_conditions_WD26_TC <- c(
+  rep("Tumor", length(tumor_cols_WD26)),
+  rep("Control", length(control_cols_WD26))
+)
+colData_WD26_TC <- data.frame(
+  row.names = colnames(expr_matrix_WD26_TC),
+  condition = factor(sample_conditions_WD26_TC, levels = c("Control", "Tumor"))
+)
+
+# Create the design matrix for limma
+design_WD26_TC <- model.matrix(~0 + condition, data = colData_WD26_TC)
+colnames(design_WD26_TC) <- levels(colData_WD26_TC$condition)
+
+# Fit linear model to expression matrix
+fit_WD26_TC <- lmFit(expr_matrix_WD26_TC, design_WD26_TC)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_WD26_TC <- makeContrasts(Tumor_vs_Control = Tumor - Control, levels = design_WD26_TC)
+
+# Apply contrast and empirical Bayes moderation
+fit2_WD26_TC <- contrasts.fit(fit_WD26_TC, contrast_matrix_WD26_TC)
+fit2_WD26_TC <- eBayes(fit2_WD26_TC)
+
+# Extract differential expression results
+res_WD26_TC <- topTable(fit2_WD26_TC,
+                        coef = "Tumor_vs_Control",
+                        number = Inf,
+                        adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_WD26_TC$Metabolites <- metabolites_names_WD26_TC[as.numeric(rownames(res_WD26_TC))]
+res_WD26_TC <- res_WD26_TC[, c("Metabolites", setdiff(names(res_WD26_TC), "Metabolites"))]
+res_WD26_TC <- res_WD26_TC[order(res_WD26_TC$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_WD26_TC, "DEmetabolites_WD26_Tumor_vs_Control.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolite Expression Summary - WD26 Tumor vs Control:\n",
+    "- Upregulated (logFC > 0):", sum(res_WD26_TC$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_WD26_TC$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_WD26_TC$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_WD26_TC$logFC > 0 & res_WD26_TC$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_WD26_TC$logFC < 0 & res_WD26_TC$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_WD26_TC$logFC > 1 & res_WD26_TC$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_WD26_TC$logFC < -1 & res_WD26_TC$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+### Tumor vs Adjacent
+
+```{r comparation_12_WD26_tumor_vs_adjacent, include=FALSE}
+# Select columns from each groups
+adjacent_cols_WD26     <- grep("^M8\\.", names(data_WD26), value = TRUE)  # WD26 group - No Tumor
+tumor_cols_WD26   <- grep("^M9\\.", names(data_WD26), value = TRUE)  # Tumor samples
+
+# Subset data to include only protein names and relevant samples
+data_WD26_Tumor_vs_NoTumor <- data_WD26[, c("Metabolites", tumor_cols_WD26, adjacent_cols_WD26)]
+
+# Store original protein names and create clean unique rownames
+metabolites_names_WD26_Tumor_vs_NoTumor <- data_WD26_Tumor_vs_NoTumor$Metabolites
+rownames(data_WD26_Tumor_vs_NoTumor) <- make.names(metabolites_names_WD26_Tumor_vs_NoTumor, unique = TRUE)
+
+# Create expression matrix (numeric values only)
+expr_matrix_WD26_Tumor_vs_NoTumor <- as.matrix(data_WD26_Tumor_vs_NoTumor[, -1]) 
+
+# Create sample condition metadata
+sample_conditions_WD26_Tumor_vs_NoTumor <- c(
+  rep("Tumor", length(tumor_cols_WD26)),
+  rep("NoTumor", length(adjacent_cols_WD26))
+)
+colData_WD26_Tumor_vs_NoTumor <- data.frame(
+  row.names = colnames(expr_matrix_WD26_Tumor_vs_NoTumor),
+  condition = factor(sample_conditions_WD26_Tumor_vs_NoTumor, levels = c("NoTumor", "Tumor"))
+)
+
+# Create the design matrix for limma
+design_WD26_Tumor_vs_NoTumor <- model.matrix(~0 + condition, data = colData_WD26_Tumor_vs_NoTumor)
+colnames(design_WD26_Tumor_vs_NoTumor) <- levels(colData_WD26_Tumor_vs_NoTumor$condition)
+
+# Fit linear model to expression matrix
+fit_WD26_Tumor_vs_NoTumor <- lmFit(expr_matrix_WD26_Tumor_vs_NoTumor, design_WD26_Tumor_vs_NoTumor)
+
+# Define contrast: HFD16w vs Control
+contrast_matrix_WD26_Tumor_vs_NoTumor <- makeContrasts(Tumor_vs_NoTumor = Tumor - NoTumor, levels = design_WD26_Tumor_vs_NoTumor)
+
+# Apply contrast and empirical Bayes moderation
+fit2_WD26_Tumor_vs_NoTumor <- contrasts.fit(fit_WD26_Tumor_vs_NoTumor, contrast_matrix_WD26_Tumor_vs_NoTumor)
+fit2_WD26_Tumor_vs_NoTumor <- eBayes(fit2_WD26_Tumor_vs_NoTumor)
+
+# Extract differential expression results
+res_WD26_Tumor_vs_NoTumor <- topTable(fit2_WD26_Tumor_vs_NoTumor,
+                                      coef = "Tumor_vs_NoTumor",
+                                      number = Inf,
+                                      adjust.method = "fdr")
+
+# Add metabolites names back to results
+res_WD26_Tumor_vs_NoTumor$Metabolites <- metabolites_names_WD26_Tumor_vs_NoTumor[as.numeric(rownames(res_WD26_Tumor_vs_NoTumor))]
+res_WD26_Tumor_vs_NoTumor <- res_WD26_Tumor_vs_NoTumor[, c("Metabolites", setdiff(names(res_WD26_Tumor_vs_NoTumor), "Metabolites"))]
+res_WD26_Tumor_vs_NoTumor <- res_WD26_Tumor_vs_NoTumor[order(res_WD26_Tumor_vs_NoTumor$P.Value), ]
+
+# Save results to Excel
+write.xlsx(res_WD26_Tumor_vs_NoTumor, "DEmetabolites_WD26_Tumor_vs_Adjacent.xlsx")
+
+# Print summary statistics to console
+cat("\nDifferential Metabolite Expression Summary - WD26 Tumor vs No Tumor:\n",
+    "- Upregulated (logFC > 0):", sum(res_WD26_Tumor_vs_NoTumor$logFC > 0, na.rm = TRUE), "\n",
+    "- Downregulated (logFC < 0):", sum(res_WD26_Tumor_vs_NoTumor$logFC < 0, na.rm = TRUE), "\n",
+    "- Significant (adj.P.Val < 0.05):", sum(res_WD26_Tumor_vs_NoTumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_WD26_Tumor_vs_NoTumor$logFC > 0 & res_WD26_Tumor_vs_NoTumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_WD26_Tumor_vs_NoTumor$logFC < 0 & res_WD26_Tumor_vs_NoTumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (logFC > 1):", sum(res_WD26_Tumor_vs_NoTumor$logFC > 1 & res_WD26_Tumor_vs_NoTumor$adj.P.Val < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (logFC < -1):", sum(res_WD26_Tumor_vs_NoTumor$logFC < -1 & res_WD26_Tumor_vs_NoTumor$adj.P.Val < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+# MA and histogram plots
+
+## HFD 16 weeks
+
+```{r MAplot1_HFD, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_HFD <- rowMeans(expr_matrix_HFD, na.rm = TRUE)
+res_HFD$baseMean <- base_means_HFD[as.numeric(rownames(res_HFD))]
+
+# Label significant proteins 
+res_HFD$significant <- ifelse(res_HFD$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data1 <- subset(res_HFD, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_1 <- ggplot(plot_data1, aes(x = baseMean, y = logFC)) +
+  geom_hline(yintercept = 0, linetype = "dotted") +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: HFD16w vs Control",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_1
+
+ggsave("MAplot_HFD.jpeg", plot = ma_plot_1, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_HFD.svg", plot = ma_plot_1, width = 12, height = 8, units = "in")
+```
+
+```{r histogram1_HFD, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_HFD <- ggplot(plot_data1, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: HFD16w vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_HFD
+
+# Save as high-resolution image
+ggsave("Histogram_HFD.jpeg", plot = p_hist_HFD, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_HFD.svg", plot = p_hist_HFD, width = 12, height = 8, units = "in")
+```
+
+## HFCD 14 weeks
+
+```{r MAplot2_HFCD14, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_HFCD14 <- rowMeans(expr_matrix_HFCD14, na.rm = TRUE)
+res_HFCD14$baseMean <- base_means_HFCD14[as.numeric(rownames(res_HFCD14))]
+
+# Label significant proteins
+res_HFCD14$significant <- ifelse(res_HFCD14$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data2 <- subset(res_HFCD14, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_2 <- ggplot(plot_data2, aes(x = baseMean, y = logFC)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: HFCD14w vs Control",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_2
+
+ggsave("MAplot_HFCD14.jpeg", plot = ma_plot_2, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_HFCD14.svg", plot = ma_plot_2, width = 12, height = 8, units = "in")
+```
+
+```{r histogram2_HFCD14, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_HFCD14 <- ggplot(plot_data2, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: HFCD14w vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_HFCD14
+
+# Save as high-resolution image
+ggsave("Histogram_HFCD14.jpeg", plot = p_hist_HFCD14, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_HFCD14.svg", plot = p_hist_HFCD14, width = 12, height = 8, units = "in")
+
+```
+
+## HFCD 24 weeks
+
+```{r MAplot3_HFCD24, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_HFCD24 <- rowMeans(expr_matrix_HFCD24, na.rm = TRUE)
+res_HFCD24$baseMean <- base_means_HFCD24[as.numeric(rownames(res_HFCD24))]
+
+# Label significant proteins
+res_HFCD24$significant <- ifelse(res_HFCD24$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data3 <- subset(res_HFCD24, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_3 <- ggplot(plot_data3, aes(x = baseMean, y = logFC)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: HFCD24w vs Control",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_3
+
+ggsave("MAplot_HFCD24.jpeg", plot = ma_plot_3, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_HFCD24.svg", plot = ma_plot_3, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram3_HFCD24, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_HFCD24 <- ggplot(plot_data3, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: HFCD24w vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_HFCD24
+
+# Save as high-resolution image
+ggsave("Histogram_HFCD24.jpeg", plot = p_hist_HFCD24, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_HFCD24.svg", plot = p_hist_HFCD24, width = 12, height = 8, units = "in")
+```
+
+## DEN 3 months
+
+```{r MAplot4_DEN3, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_DEN3 <- rowMeans(expr_matrix_DEN3, na.rm = TRUE)
+res_DEN3$baseMean <- base_means_DEN3[as.numeric(rownames(res_DEN3))]
+
+# Label significant proteins
+res_DEN3$significant <- ifelse(res_DEN3$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data4 <- subset(res_DEN3, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_4 <- ggplot(plot_data4, aes(x = baseMean, y = logFC)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: DEN3 vs Control",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_4
+
+ggsave("MAplot_DEN3.jpeg", plot = ma_plot_4, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_DEN3.svg", plot = ma_plot_4, width = 12, height = 8, units = "in")
+```
+
+```{r histogram4_DEN3, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_DEN3 <- ggplot(plot_data4, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: DEN3 vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_DEN3
+
+# Save as high-resolution image
+ggsave("Histogram_DEN3.jpeg", plot = p_hist_DEN3, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_DEN3.svg", plot = p_hist_DEN3, width = 12, height = 8, units = "in")
+```
+
+## DEN 6 months
+
+```{r MAplot5_DEN6, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_DEN6 <- rowMeans(expr_matrix_DEN6, na.rm = TRUE)
+res_DEN6$baseMean <- base_means_DEN6[as.numeric(rownames(res_DEN6))]
+
+# Label significant proteins
+res_DEN6$significant <- ifelse(res_DEN6$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data5 <- subset(res_DEN6, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_5 <- ggplot(plot_data5, aes(x = baseMean, y = logFC)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: DEN6 vs Control",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_5
+
+ggsave("MAplot_DEN6.jpeg", plot = ma_plot_5, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_DEN6.svg", plot = ma_plot_5, width = 12, height = 8, units = "in")
+```
+
+```{r histogram5_DEN6, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_DEN6 <- ggplot(plot_data5, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: DEN6 vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_DEN6
+
+# Save as high-resolution image
+ggsave("Histogram_DEN6.jpeg", plot = p_hist_DEN6, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_DEN6.svg", plot = p_hist_DEN6, width = 12, height = 8, units = "in")
+```
+
+## WD 12 weeks
+
+```{r MAplot6_WD12, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_WD12 <- rowMeans(expr_matrix_WD12, na.rm = TRUE)
+res_WD12$baseMean <- base_means_WD12[as.numeric(rownames(res_WD12))]
+
+# Label significant proteins (adjusted p-value < 0.05)
+res_WD12$significant <- ifelse(res_WD12$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data6 <- subset(res_WD12, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_6 <- ggplot(plot_data6, aes(x = baseMean, y = logFC)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: WD12 vs Control",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_6
+
+ggsave("MAplot_WD12.jpeg", plot = ma_plot_6, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_WD12.svg", plot = ma_plot_6, width = 12, height = 8, units = "in")
+```
+
+```{r histogram6_WD12, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_WD12 <- ggplot(plot_data6, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: WD12 vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_WD12
+
+# Save as high-resolution image
+ggsave("Histogram_WD12.jpeg", plot = p_hist_WD12, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_WD12.svg", plot = p_hist_WD12, width = 12, height = 8, units = "in")
+```
+
+## DEN 9 months
+
+### No tumor vs Control
+
+```{r MAplot7_DEN9_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_DEN9 <- rowMeans(expr_matrix_DEN9, na.rm = TRUE)
+res_DEN9$baseMean <- base_means_DEN9[as.numeric(rownames(res_DEN9))]
+
+# Label significant proteins (adjusted p-value < 0.05)
+res_DEN9$significant <- ifelse(res_DEN9$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data7 <- subset(res_DEN9, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_7 <- ggplot(plot_data7, aes(x = baseMean, y = logFC)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: DEN9 - No Tumor vs Control",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_7
+
+ggsave("MAplot_DEN9_No_Tumor_vs_Control.jpeg", plot = ma_plot_7, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_DEN9_No_Tumor_vs_Control.svg", plot = ma_plot_7, width = 12, height = 8, units = "in")
+```
+
+```{r histogram7_DEN9_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_DEN9 <- ggplot(plot_data7, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: DEN9 - No Tumor vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_DEN9
+
+# Save as high-resolution image
+ggsave("Histogram_DEN9_No_Tumor_vs_Control.jpeg", plot = p_hist_DEN9, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_DEN9_No_Tumor_vs_Control.svg", plot = p_hist_DEN9, width = 12, height = 8, units = "in")
+```
+
+### Tumor vs Control
+
+```{r MAplot8_DEN9_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_DEN9_Tumor <- rowMeans(expr_matrix_DEN9_Tumor, na.rm = TRUE)
+res_DEN9_Tumor$baseMean <- base_means_DEN9_Tumor[as.numeric(rownames(res_DEN9_Tumor))]
+
+# Label significant proteins
+res_DEN9_Tumor$significant <- ifelse(res_DEN9_Tumor$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data8 <- subset(res_DEN9_Tumor, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_8 <- ggplot(plot_data8, aes(x = baseMean, y = logFC)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: DEN9 - Tumor vs Control",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_8
+
+ggsave("MAplot_DEN9_Tumor_vs_Control.jpeg", plot = ma_plot_8, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_DEN9_Tumor_vs_Control.svg", plot = ma_plot_8, width = 12, height = 8, units = "in")
+```
+
+```{r histogram8_DEN9_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_DEN9_2 <- ggplot(plot_data8, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: DEN9 - Tumor vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_DEN9_2
+
+# Save as high-resolution image
+ggsave("Histogram_DEN9_Tumor_vs_Control.jpeg", plot = p_hist_DEN9_2, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_DEN9_Tumor_vs_Control.svg", plot = p_hist_DEN9_2, width = 12, height = 8, units = "in")
+```
+
+### Tumor vs Adjacent
+
+```{r MAplot9_DEN9_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_DEN9_Tumor_vs_NoTumor <- rowMeans(expr_matrix_DEN9_Tumor_vs_NoTumor, na.rm = TRUE)
+res_DEN9_Tumor_vs_NoTumor$baseMean <- base_means_DEN9_Tumor_vs_NoTumor[as.numeric(rownames(res_DEN9_Tumor_vs_NoTumor))]
+
+# Label significant proteins (adjusted p-value < 0.05)
+res_DEN9_Tumor_vs_NoTumor$significant <- ifelse(res_DEN9_Tumor_vs_NoTumor$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data9 <- subset(res_DEN9_Tumor_vs_NoTumor, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_9 <- ggplot(plot_data9, aes(x = baseMean, y = logFC)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: DEN9 - Tumor vs Adjacent",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_9
+
+ggsave("MAplot_DEN9_Tumor_vs_Adjacent.jpeg", plot = ma_plot_9, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_DEN9_Tumor_vs_Adjacent.svg", plot = ma_plot_9, width = 12, height = 8, units = "in")
+```
+
+```{r histogram9_DEN9_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_DEN9_3 <- ggplot(plot_data9, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: DEN9 - Tumor vs Adjacent",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_DEN9_3
+
+# Save as high-resolution image
+ggsave("Histogram_DEN9_Tumor_vs_Adjacent.jpeg", plot = p_hist_DEN9_3, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_DEN9_Tumor_vs_Adjacent.svg", plot = p_hist_DEN9_3, width = 12, height = 8, units = "in")
+
+```
+
+## WD 26 weeks
+
+### No tumor vs Control
+
+```{r MAplot10_WD26_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_WD26 <- rowMeans(expr_matrix_WD26, na.rm = TRUE)
+res_WD26$baseMean <- base_means_WD26[as.numeric(rownames(res_WD26))]
+
+# Label significant proteins (adjusted p-value < 0.05)
+res_WD26$significant <- ifelse(res_WD26$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data10 <- subset(res_WD26, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_10 <- ggplot(plot_data10, aes(x = baseMean, y = logFC)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: WD26 - No Tumor vs Control",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_10
+
+ggsave("MAplot_WD26_No_Tumor_vs_Control.jpeg", plot = ma_plot_10, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_WD26_No_Tumor_vs_Control.svg", plot = ma_plot_10, width = 12, height = 8, units = "in")
+```
+
+```{r histogram10_WD26_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_WD26 <- ggplot(plot_data10, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: WD26 - No Tumor vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_WD26
+
+# Save as high-resolution image
+ggsave("Histogram_WD26_No_Tumor_vs_Control.jpeg", plot = p_hist_WD26, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_WD26_No_Tumor_vs_Control.svg", plot = p_hist_WD26, width = 12, height = 8, units = "in")
+```
+
+### Tumor vs Control
+
+```{r MAplot11_WD26_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_WD26_TC <- rowMeans(expr_matrix_WD26_TC, na.rm = TRUE)
+res_WD26_TC$baseMean <- base_means_WD26_TC[as.numeric(rownames(res_WD26_TC))]
+
+# Label significant proteins (adjusted p-value < 0.05)
+res_WD26_TC$significant <- ifelse(res_WD26_TC$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data11 <- subset(res_WD26_TC, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_11 <- ggplot(plot_data11, aes(x = baseMean, y = logFC)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: WD26 - Tumor vs Control",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_11
+
+ggsave("MAplot_WD26_Tumor_vs_Control.jpeg", plot = ma_plot_11, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_WD26_Tumor_vs_Control.svg", plot = ma_plot_11, width = 12, height = 8, units = "in")
+```
+
+```{r histogram11_WD26_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_WD26_2 <- ggplot(plot_data11, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: WD26 - Tumor vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_WD26_2
+
+# Save as high-resolution image
+ggsave("Histogram_WD26_Tumor_vs_Control.jpeg", plot = p_hist_WD26_2, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_WD26_Tumor_vs_Control.svg", plot = p_hist_WD26_2, width = 12, height = 8, units = "in")
+
+```
+
+### Tumor vs Adjacent
+
+```{r MAplot12_WD26_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Compute average expression per protein across all samples
+base_means_WD26_Tumor_vs_NoTumor <- rowMeans(expr_matrix_WD26_Tumor_vs_NoTumor, na.rm = TRUE)
+res_WD26_Tumor_vs_NoTumor$baseMean <- base_means_WD26_Tumor_vs_NoTumor[as.numeric(rownames(res_WD26_Tumor_vs_NoTumor))]
+
+# Label significant proteins (adjusted p-value < 0.05)
+res_WD26_Tumor_vs_NoTumor$significant <- ifelse(res_WD26_Tumor_vs_NoTumor$adj.P.Val < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data13 <- subset(res_WD26_Tumor_vs_NoTumor, !is.na(logFC) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_13 <- ggplot(plot_data13, aes(x = baseMean, y = logFC)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: WD26 - Tumor vs Adjacent",
+    x = "Average Intensity (log scale)",
+    y = "log2 Fold Change",
+    color = "Significance"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_13
+
+ggsave("MAplot_WD26_Tumor_vs_Adjacent.jpeg", plot = ma_plot_13, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_WD26_Tumor_vs_Adjacent.svg", plot = ma_plot_13, width = 12, height = 8, units = "in")
+```
+
+```{r histogram12_WD26_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Create histogram of raw p-values
+p_hist_WD26_4 <- ggplot(plot_data13, aes(x = P.Value)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: WD26 - Tumor vs Adjacent",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15)
+  )
+
+p_hist_WD26_4
+
+# Save as high-resolution image
+ggsave("Histogram_WD26_Tumor_vs_Adjacent.jpeg", plot = p_hist_WD26_4, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_WD26_Tumor_vs_Adjacent.svg", plot = p_hist_WD26_4, width = 12, height = 8, units = "in")
+```
+
+# Volcano Plots
+
+## HFD 16 weeks
+
+```{r volcano1_HFD_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows 
+plot_volcano_HFD <- subset(res_HFD, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_HFD$negLogP <- -log10(plot_volcano_HFD$P.Value)
+
+# Assign differential expression status
+plot_volcano_HFD$status <- "Not Significant"
+plot_volcano_HFD$status[plot_volcano_HFD$logFC > 1 & plot_volcano_HFD$P.Value < 0.05] <- "Up"
+plot_volcano_HFD$status[plot_volcano_HFD$logFC < -1 & plot_volcano_HFD$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_HFD$status <- factor(plot_volcano_HFD$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_HFD <- ggplot(plot_volcano_HFD, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: HFD16w vs Control",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot_HFD
+
+# Save plot as image
+ggsave("VolcanoPlot_HFD.jpeg", plot = volcano_plot_HFD, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_HFD.svg", plot = volcano_plot_HFD, width = 12, height = 8, units = "in")
+```
+
+## HFCD 14 weeks
+
+```{r volcano2_HFCD14_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows
+plot_volcano_HFCD14 <- subset(res_HFCD14, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_HFCD14$negLogP <- -log10(plot_volcano_HFCD14$P.Value)
+
+# Assign differential expression status
+plot_volcano_HFCD14$status <- "Not Significant"
+plot_volcano_HFCD14$status[plot_volcano_HFCD14$logFC > 1 & plot_volcano_HFCD14$P.Value < 0.05] <- "Up"
+plot_volcano_HFCD14$status[plot_volcano_HFCD14$logFC < -1 & plot_volcano_HFCD14$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_HFCD14$status <- factor(plot_volcano_HFCD14$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_HFCD14 <- ggplot(plot_volcano_HFCD14, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: HFCD14w vs Control",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+
+volcano_plot_HFCD14
+
+# Save plot as image
+ggsave("VolcanoPlot_HFCD14.jpeg", plot = volcano_plot_HFCD14, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_HFCD14.svg", plot = volcano_plot_HFCD14, width = 12, height = 8, units = "in")
+```
+
+## HFCD 24 weeks
+
+```{r volcano3_HFCD24_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows 
+plot_volcano_HFCD24 <- subset(res_HFCD24, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_HFCD24$negLogP <- -log10(plot_volcano_HFCD24$P.Value)
+
+# Assign differential expression status
+plot_volcano_HFCD24$status <- "Not Significant"
+plot_volcano_HFCD24$status[plot_volcano_HFCD24$logFC > 1 & plot_volcano_HFCD24$P.Value < 0.05] <- "Up"
+plot_volcano_HFCD24$status[plot_volcano_HFCD24$logFC < -1 & plot_volcano_HFCD24$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_HFCD24$status <- factor(plot_volcano_HFCD24$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_HFCD24 <- ggplot(plot_volcano_HFCD24, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: HFCD24w vs Control",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot_HFCD24
+
+# Save plot as image
+ggsave("VolcanoPlot_HFCD24.jpeg", plot = volcano_plot_HFCD24, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_HFCD24.svg", plot = volcano_plot_HFCD24, width = 12, height = 8, units = "in")
+```
+
+## DEN 3 months
+
+```{r volcano4_DEN3_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows 
+plot_volcano_DEN3 <- subset(res_DEN3, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_DEN3$negLogP <- -log10(plot_volcano_DEN3$P.Value)
+
+# Assign differential expression status
+plot_volcano_DEN3$status <- "Not Significant"
+plot_volcano_DEN3$status[plot_volcano_DEN3$logFC > 1 & plot_volcano_DEN3$P.Value < 0.05] <- "Up"
+plot_volcano_DEN3$status[plot_volcano_DEN3$logFC < -1 & plot_volcano_DEN3$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_DEN3$status <- factor(plot_volcano_DEN3$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_DEN3 <- ggplot(plot_volcano_DEN3, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: DEN3 vs Control",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot_DEN3
+
+# Save plot as image
+ggsave("VolcanoPlot_DEN3.jpeg", plot = volcano_plot_DEN3, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_DEN3.svg", plot = volcano_plot_DEN3, width = 12, height = 8, units = "in")
+```
+
+## DEN 6 months
+
+```{r volcano5_DEN6_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows 
+plot_volcano_DEN6 <- subset(res_DEN6, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_DEN6$negLogP <- -log10(plot_volcano_DEN6$P.Value)
+
+# Assign differential expression status
+plot_volcano_DEN6$status <- "Not Significant"
+plot_volcano_DEN6$status[plot_volcano_DEN6$logFC > 1 & plot_volcano_DEN6$P.Value < 0.05] <- "Up"
+plot_volcano_DEN6$status[plot_volcano_DEN6$logFC < -1 & plot_volcano_DEN6$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_DEN6$status <- factor(plot_volcano_DEN6$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_DEN6 <- ggplot(plot_volcano_DEN6, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: DEN6 vs Control",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot_DEN6
+
+# Save plot as image
+ggsave("VolcanoPlot_DEN6.jpeg", plot = volcano_plot_DEN6, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_DEN6.svg", plot = volcano_plot_DEN6, width = 12, height = 8, units = "in")
+```
+
+## WD 12 weeks
+
+```{r volcano6_WD12_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows 
+plot_volcano_WD12 <- subset(res_WD12, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_WD12$negLogP <- -log10(plot_volcano_WD12$P.Value)
+
+# Assign differential expression status
+plot_volcano_WD12$status <- "Not Significant"
+plot_volcano_WD12$status[plot_volcano_WD12$logFC > 1 & plot_volcano_WD12$P.Value < 0.05] <- "Up"
+plot_volcano_WD12$status[plot_volcano_WD12$logFC < -1 & plot_volcano_WD12$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_WD12$status <- factor(plot_volcano_WD12$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_WD12 <- ggplot(plot_volcano_WD12, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: WD12 vs Control",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot_WD12
+
+# Save plot as image
+ggsave("VolcanoPlot_WD12.jpeg", plot = volcano_plot_WD12, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_WD12.svg", plot = volcano_plot_WD12, width = 12, height = 8, units = "in")
+```
+
+## DEN 9 months
+
+### No tumor vs Control
+
+```{r volcano7_DEN9_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows 
+plot_volcano_DEN9 <- subset(res_DEN9, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_DEN9$negLogP <- -log10(plot_volcano_DEN9$P.Value)
+
+# Assign differential expression status
+plot_volcano_DEN9$status <- "Not Significant"
+plot_volcano_DEN9$status[plot_volcano_DEN9$logFC > 1 & plot_volcano_DEN9$P.Value < 0.05] <- "Up"
+plot_volcano_DEN9$status[plot_volcano_DEN9$logFC < -1 & plot_volcano_DEN9$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_DEN9$status <- factor(plot_volcano_DEN9$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_DEN9 <- ggplot(plot_volcano_DEN9, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: DEN9 - No Tumor vs Control",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot_DEN9
+
+# Save plot as image
+ggsave("VolcanoPlot_DEN9_No_Tumor_vs_Control.jpeg", plot = volcano_plot_DEN9, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_DEN9_No_Tumor_vs_Control.svg", plot = volcano_plot_DEN9, width = 12, height = 8, units = "in")
+```
+
+### Tumor vs Control
+
+```{r volcano8_DEN9_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows 
+plot_volcano_DEN9_Tumor <- subset(res_DEN9_Tumor, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_DEN9_Tumor$negLogP <- -log10(plot_volcano_DEN9_Tumor$P.Value)
+
+# Assign differential expression status
+plot_volcano_DEN9_Tumor$status <- "Not Significant"
+plot_volcano_DEN9_Tumor$status[plot_volcano_DEN9_Tumor$logFC > 1 & plot_volcano_DEN9_Tumor$P.Value < 0.05] <- "Up"
+plot_volcano_DEN9_Tumor$status[plot_volcano_DEN9_Tumor$logFC < -1 & plot_volcano_DEN9_Tumor$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_DEN9_Tumor$status <- factor(plot_volcano_DEN9_Tumor$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_DEN9_Tumor <- ggplot(plot_volcano_DEN9_Tumor, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: DEN9 - Tumor vs Control",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot_DEN9_Tumor
+
+# Save plot as image
+ggsave("VolcanoPlot_DEN9_Tumor_vs_Control.jpeg", plot = volcano_plot_DEN9_Tumor, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_DEN9_Tumor_vs_Control.svg", plot = volcano_plot_DEN9_Tumor, width = 12, height = 8, units = "in")
+```
+
+### Tumor vs Adjacent
+
+```{r volcano9_DEN9_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows 
+plot_volcano_DEN9_Tumor_vs_NoTumor <- subset(res_DEN9_Tumor_vs_NoTumor, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_DEN9_Tumor_vs_NoTumor$negLogP <- -log10(plot_volcano_DEN9_Tumor_vs_NoTumor$P.Value)
+
+# Assign differential expression status
+plot_volcano_DEN9_Tumor_vs_NoTumor$status <- "Not Significant"
+plot_volcano_DEN9_Tumor_vs_NoTumor$status[plot_volcano_DEN9_Tumor_vs_NoTumor$logFC > 1 & plot_volcano_DEN9_Tumor_vs_NoTumor$P.Value < 0.05] <- "Up"
+plot_volcano_DEN9_Tumor_vs_NoTumor$status[plot_volcano_DEN9_Tumor_vs_NoTumor$logFC < -1 & plot_volcano_DEN9_Tumor_vs_NoTumor$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_DEN9_Tumor_vs_NoTumor$status <- factor(plot_volcano_DEN9_Tumor_vs_NoTumor$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_DEN9_Tumor_vs_NoTumor <- ggplot(plot_volcano_DEN9_Tumor_vs_NoTumor, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: DEN9 - Tumor vs Adjacent",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot_DEN9_Tumor_vs_NoTumor
+
+# Save plot as image
+ggsave("VolcanoPlot_DEN9_Tumor_vs_Adjacent.jpeg", plot = volcano_plot_DEN9_Tumor_vs_NoTumor, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_DEN9_Tumor_vs_Adjacent.svg", plot = volcano_plot_DEN9_Tumor_vs_NoTumor, width = 12, height = 8, units = "in")
+```
+
+## WD 26 weeks
+
+### No tumor vs Control
+
+```{r volcano10_WD26_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows 
+plot_volcano_WD26 <- subset(res_WD26, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_WD26$negLogP <- -log10(plot_volcano_WD26$P.Value)
+
+# Assign differential expression status
+plot_volcano_WD26$status <- "Not Significant"
+plot_volcano_WD26$status[plot_volcano_WD26$logFC > 1 & plot_volcano_WD26$P.Value < 0.05] <- "Up"
+plot_volcano_WD26$status[plot_volcano_WD26$logFC < -1 & plot_volcano_WD26$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_WD26$status <- factor(plot_volcano_WD26$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_WD26 <- ggplot(plot_volcano_WD26, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: WD26 - No Tumor vs Control",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot_WD26
+
+# Save plot as image
+ggsave("VolcanoPlot_WD26_No_Tumor_vs_Control.jpeg", plot = volcano_plot_WD26, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_WD26_No_Tumor_vs_Control.svg", plot = volcano_plot_WD26, width = 12, height = 8, units = "in")
+```
+
+### Tumor vs Control
+
+```{r volcano11_WD26_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows 
+plot_volcano_WD26_TC <- subset(res_WD26_TC, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_WD26_TC$negLogP <- -log10(plot_volcano_WD26_TC$P.Value)
+
+# Assign differential expression status
+plot_volcano_WD26_TC$status <- "Not Significant"
+plot_volcano_WD26_TC$status[plot_volcano_WD26_TC$logFC > 1 & plot_volcano_WD26_TC$P.Value < 0.05] <- "Up"
+plot_volcano_WD26_TC$status[plot_volcano_WD26_TC$logFC < -1 & plot_volcano_WD26_TC$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_WD26_TC$status <- factor(plot_volcano_WD26_TC$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_WD26_TC <- ggplot(plot_volcano_WD26_TC, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: WD26 - Tumor vs Control",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot_WD26_TC
+
+# Save plot as image
+ggsave("VolcanoPlot_WD26_Tumor_vs_Control.jpeg", plot = volcano_plot_WD26_TC, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_WD26_Tumor_vs_Control.svg", plot = volcano_plot_WD26_TC, width = 12, height = 8, units = "in")
+```
+
+### Tumor vs Adjacent
+
+```{r Volcano12_WD26_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Filter valid rows 
+plot_volcano_WD26_Tumor_vs_NoTumor <- subset(res_WD26_Tumor_vs_NoTumor, !is.na(logFC) & !is.na(P.Value))
+
+# Compute -log10(p-value)
+plot_volcano_WD26_Tumor_vs_NoTumor$negLogP <- -log10(plot_volcano_WD26_Tumor_vs_NoTumor$P.Value)
+
+# Assign differential expression status
+plot_volcano_WD26_Tumor_vs_NoTumor$status <- "Not Significant"
+plot_volcano_WD26_Tumor_vs_NoTumor$status[plot_volcano_WD26_Tumor_vs_NoTumor$logFC > 1 & plot_volcano_WD26_Tumor_vs_NoTumor$P.Value < 0.05] <- "Up"
+plot_volcano_WD26_Tumor_vs_NoTumor$status[plot_volcano_WD26_Tumor_vs_NoTumor$logFC < -1 & plot_volcano_WD26_Tumor_vs_NoTumor$P.Value < 0.05] <- "Down"
+
+# Convert to factor for custom color mapping
+plot_volcano_WD26_Tumor_vs_NoTumor$status <- factor(plot_volcano_WD26_Tumor_vs_NoTumor$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot_WD26_Tumor_vs_NoTumor <- ggplot(plot_volcano_WD26_Tumor_vs_NoTumor, aes(x = logFC, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: WD26 - Tumor vs Adjacent",
+    x = "log2 Fold Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot_WD26_Tumor_vs_NoTumor
+
+# Save plot as image
+ggsave("VolcanoPlot_WD26_Tumor_vs_Adjacent.jpeg", plot = volcano_plot_WD26_Tumor_vs_NoTumor, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_WD26_Tumor_vs_Adjacent.svg", plot = volcano_plot_WD26_Tumor_vs_NoTumor, width = 12, height = 8, units = "in")
+```

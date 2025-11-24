@@ -1,0 +1,3990 @@
+---
+title: "DEmiRNAs"
+output:
+  html_document: default
+  rmarkdown::pdf_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(ggplot2)
+library(readxl)
+library(dplyr)
+library(writexl)
+library(DESeq2)
+library(openxlsx)
+library(tidyHeatmap)
+library(tibble)
+library(grid)
+```
+
+```{r load_data, include=FALSE}
+# Load data
+setwd("~/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise")
+
+data_raw_geral <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered.xlsx", sheet = "Sheet 1")
+
+data_raw_HFD <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "HFD")
+data_raw_HFCD14 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "HFCD14")
+data_raw_HFCD24 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "HFCD24")
+data_raw_DEN3 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "DEN3")
+data_raw_DEN6 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "DEN6")
+data_raw_DEN9 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "DEN9")
+data_raw_WD12 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "WD12")
+data_raw_WD26 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "WD26")
+
+data_raw_HFCD <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "HFCD")
+data_raw_DEN <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "DEN")
+data_raw_WD <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "WD")
+data_raw_steatosis <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "Steatosis")
+data_raw_MASH <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "MASH")
+data_raw_MASH_HCC <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "MASH_HCC")
+data_raw_HCC <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/raw_data_filtered_tables.xlsx", sheet = "HCC")
+```
+
+# Differention expression analysis
+
+## HFD 16 weeks
+
+```{r comparation_1_HFD_vs_control, include=FALSE}
+# Select columns corresponding to Control and HFD16w groups
+control_cols1 <- grep("^X1\\.", names(data_raw_HFD), value = TRUE)  # Control samples
+hfd_cols     <- grep("^X3\\.", names(data_raw_HFD), value = TRUE)  # HFD16w samples
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_HFD)[1] 
+data_HFD_DE <- data_raw_HFD[, c(miRNA_col, control_cols1, hfd_cols)]
+miRNA_names <- data_HFD_DE[[miRNA_col]] 
+rownames(data_HFD_DE) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_HFD <- data_HFD_DE[, -1]        
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Control", length(control_cols1)), rep("HFD16w", length(hfd_cols)))
+colData_HFD <- data.frame(
+  row.names = colnames(count_matrix_HFD),
+  condition = factor(sample_conditions, levels = c("Control", "HFD16w")) 
+)
+
+# Create DESeq2 object
+dds_HFD <- DESeqDataSetFromMatrix(
+  countData = count_matrix_HFD,
+  colData   = colData_HFD,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_HFD <- DESeq(dds_HFD)
+
+# Extract results for HFD16w vs Control
+res_HFD <- results(dds_HFD, contrast = c("condition", "HFD16w", "Control"))
+
+# Convert to data frame with miRNA names
+res_HFD_df <- as.data.frame(res_HFD)
+res_HFD_df$miRNA <- miRNA_names
+
+# Reorder columns: put miRNA name first
+res_HFD_df <- res_HFD_df[, c("miRNA", setdiff(names(res_HFD_df), "miRNA"))]
+
+# Order by p-value
+res_HFD_df <- res_HFD_df[order(res_HFD_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_HFD)
+
+# Save results to Excel
+write.xlsx(res_HFD_df, "DEmiRNAs_HFD16w_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary - HFD16w vs Control:\n",
+    "- Upregulated (log2FC > 0):", sum(res_HFD_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_HFD_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_HFD_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_HFD_df$log2FoldChange > 0 & res_HFD_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_HFD_df$log2FoldChange < 0 & res_HFD_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_HFD_df$log2FoldChange > 1 & res_HFD_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_HFD_df$log2FoldChange < -1 & res_HFD_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## HFCD 14 weeks
+
+```{r Comparation_2_HFCD14w_vs_control, include=FALSE}
+# Select columns for each group
+control_cols2 <- grep("^H1\\.", names(data_raw_HFCD14), value = TRUE)   # Control samples
+hfcd14_cols  <- grep("^H4\\.", names(data_raw_HFCD14), value = TRUE)   # HFCD14w samples
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_HFCD14)[1] 
+data_HFCD14_DE <- data_raw_HFCD14[, c(miRNA_col, control_cols2, hfcd14_cols)]
+miRNA_names <- data_HFCD14_DE[[miRNA_col]]  
+rownames(data_HFCD14_DE) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_HFCD14 <- data_HFCD14_DE[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Control", length(control_cols2)), rep("HFCD14w", length(hfcd14_cols)))
+colData_HFCD14 <- data.frame(
+  row.names = colnames(count_matrix_HFCD14),
+  condition = factor(sample_conditions, levels = c("Control", "HFCD14w"))
+)
+
+# Create DESeq2 object
+dds_HFCD14 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_HFCD14,
+  colData   = colData_HFCD14,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_HFCD14 <- DESeq(dds_HFCD14)
+
+# Extract results for HFCD14w vs Control
+res_HFCD14 <- results(dds_HFCD14, contrast = c("condition", "HFCD14w", "Control"))
+
+# Convert to data frame and order by p-value
+res_HFCD14_df <- as.data.frame(res_HFCD14)
+res_HFCD14_df$miRNA <- miRNA_names 
+res_HFCD14_df <- res_HFCD14_df[, c("miRNA", setdiff(names(res_HFCD14_df), "miRNA"))]
+res_HFCD14_df <- res_HFCD14_df[order(res_HFCD14_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_HFCD14)
+
+# Save results to Excel
+write.xlsx(res_HFCD14_df, "DEmiRNAs_HFCD14w_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary - HFCD14w vs Control:\n",
+    "- Upregulated (log2FC > 0):", sum(res_HFCD14_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_HFCD14_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_HFCD14_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_HFCD14_df$log2FoldChange > 0 & res_HFCD14_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_HFCD14_df$log2FoldChange < 0 & res_HFCD14_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_HFCD14_df$log2FoldChange > 1 & res_HFCD14_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_HFCD14_df$log2FoldChange < -1 & res_HFCD14_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## HFCD 24 weeks
+
+```{r comparation_3_HFCD24w_vs_Control, include=FALSE}
+# Select columns for each group
+control_cols3 <- grep("^H8\\.", names(data_raw_HFCD24), value = TRUE)    # Control samples
+hfcd24_cols  <- grep("^H11\\.", names(data_raw_HFCD24), value = TRUE)   # HFCD24w samples
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_HFCD24)[1] 
+data_HFCD24_DE <- data_raw_HFCD24[, c(miRNA_col, control_cols3, hfcd24_cols)]
+miRNA_names <- data_HFCD24_DE[[miRNA_col]] 
+rownames(data_HFCD24_DE) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_HFCD24 <- data_HFCD24_DE[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Control", length(control_cols3)), rep("HFCD24w", length(hfcd24_cols)))
+colData_HFCD24 <- data.frame(
+  row.names = colnames(count_matrix_HFCD24),
+  condition = factor(sample_conditions, levels = c("Control", "HFCD24w"))
+)
+
+# Create DESeq2 object
+dds_HFCD24 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_HFCD24,
+  colData   = colData_HFCD24,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_HFCD24 <- DESeq(dds_HFCD24)
+
+# Extract results for HFCD24w vs Control
+res_HFCD24 <- results(dds_HFCD24, contrast = c("condition", "HFCD24w", "Control"))
+
+# Convert to data frame and order by p-value
+res_HFCD24_df <- as.data.frame(res_HFCD24)
+res_HFCD24_df$miRNA <- miRNA_names
+res_HFCD24_df <- res_HFCD24_df[, c("miRNA", setdiff(names(res_HFCD24_df), "miRNA"))]
+res_HFCD24_df <- res_HFCD24_df[order(res_HFCD24_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_HFCD24)
+
+# Save results to Excel
+write.xlsx(res_HFCD24_df, "DEmiRNAs_HFCD24w_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary - HFCD24w vs Control:\n",
+    "- Upregulated (log2FC > 0):", sum(res_HFCD24_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_HFCD24_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_HFCD24_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_HFCD24_df$log2FoldChange > 0 & res_HFCD24_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_HFCD24_df$log2FoldChange < 0 & res_HFCD24_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_HFCD24_df$log2FoldChange > 1 & res_HFCD24_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_HFCD24_df$log2FoldChange < -1 & res_HFCD24_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## DEN 3 months
+
+```{r comparation_4_DEN3_vs_control, include=FALSE}
+# Select columns for each group
+control_cols4 <- grep("^D1\\.", names(data_raw_DEN3), value = TRUE)   # Control samples
+den3_cols    <- grep("^D2\\.", names(data_raw_DEN3), value = TRUE)   # DEN_HFD_3M samples
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_DEN3)[1]
+data_DEN3_DE <- data_raw_DEN3[, c(miRNA_col, control_cols4, den3_cols)]
+miRNA_names <- data_DEN3_DE[[miRNA_col]] 
+rownames(data_DEN3_DE) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_DEN3 <- data_DEN3_DE[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Control", length(control_cols4)), rep("DEN_HFD_3M", length(den3_cols)))
+colData_DEN3 <- data.frame(
+  row.names = colnames(count_matrix_DEN3),
+  condition = factor(sample_conditions, levels = c("Control", "DEN_HFD_3M"))
+)
+
+# Create DESeq2 object
+dds_DEN3 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_DEN3,
+  colData   = colData_DEN3,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_DEN3 <- DESeq(dds_DEN3)
+
+# Extract results for DEN HFD 3 months vs Control
+res_DEN3 <- results(dds_DEN3, contrast = c("condition", "DEN_HFD_3M", "Control"), independentFiltering = FALSE)
+
+# Convert to data frame and order by p-value
+res_DEN3_df <- as.data.frame(res_DEN3)
+res_DEN3_df$miRNA <- miRNA_names
+res_DEN3_df <- res_DEN3_df[, c("miRNA", setdiff(names(res_DEN3_df), "miRNA"))]
+res_DEN3_df <- res_DEN3_df[order(res_DEN3_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_DEN3)
+
+# Save results to Excel
+write.xlsx(res_DEN3_df, "DEmiRNAs_DEN_HFD_3M_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary - DEN_HFD_3M vs Control:\n",
+    "- Upregulated (log2FC > 0):", sum(res_DEN3_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_DEN3_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_DEN3_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_DEN3_df$log2FoldChange > 0 & res_DEN3_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_DEN3_df$log2FoldChange < 0 & res_DEN3_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_DEN3_df$log2FoldChange > 1 & res_DEN3_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_DEN3_df$log2FoldChange < -1 & res_DEN3_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## DEN 6 months
+
+```{r comparation_5_DEN6_vs_control, include=FALSE}
+# Select columns for each group
+control_cols5 <- grep("^D3\\.", names(data_raw_DEN6), value = TRUE)
+den6_cols    <- grep("^D4\\.", names(data_raw_DEN6), value = TRUE)
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_DEN6)[1]
+data_DEN6_DE <- data_raw_DEN6[, c(miRNA_col, control_cols5, den6_cols)]
+miRNA_names <- data_DEN6_DE[[miRNA_col]]  
+rownames(data_DEN6_DE) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_DEN6 <- data_DEN6_DE[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Control", length(control_cols5)), rep("DEN_HFD_6M", length(den6_cols)))
+colData_DEN6 <- data.frame(
+  row.names = colnames(count_matrix_DEN6),
+  condition = factor(sample_conditions, levels = c("Control", "DEN_HFD_6M"))
+)
+
+# Create DESeq2 object
+dds_DEN6 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_DEN6,
+  colData   = colData_DEN6,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_DEN6 <- DESeq(dds_DEN6)
+
+# Extract results for DEN HFD 6 months vs Control
+res_DEN6 <- results(dds_DEN6, contrast = c("condition", "DEN_HFD_6M", "Control"))
+
+# Convert to data frame and order by p-value
+res_DEN6_df <- as.data.frame(res_DEN6)
+res_DEN6_df$miRNA <- miRNA_names
+res_DEN6_df <- res_DEN6_df[, c("miRNA", setdiff(names(res_DEN6_df), "miRNA"))]
+res_DEN6_df <- res_DEN6_df[order(res_DEN6_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_DEN6)
+
+# Save results to Excel
+write.xlsx(res_DEN6_df, "DEmiRNAs_DEN_HFD_6M_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary - DEN_HFD_6M vs Control:\n",
+    "- Upregulated (log2FC > 0):", sum(res_DEN6_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_DEN6_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_DEN6_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_DEN6_df$log2FoldChange > 0 & res_DEN6_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_DEN6_df$log2FoldChange < 0 & res_DEN6_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_DEN6_df$log2FoldChange > 1 & res_DEN6_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_DEN6_df$log2FoldChange < -1 & res_DEN6_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## WD 12 weeks
+
+```{r comparation_6_WD12_vs_Control, include=FALSE}
+# Select columns for each group
+control_cols6 <- grep("^M1\\.", names(data_raw_WD12), value = TRUE)
+wd12_cols    <- grep("^M3\\.", names(data_raw_WD12), value = TRUE)
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_WD12)[1]
+data_WD12_DE <- data_raw_WD12[, c(miRNA_col, control_cols6, wd12_cols)]
+miRNA_names <- data_WD12_DE[[miRNA_col]]  
+rownames(data_WD12_DE) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_WD12 <- data_WD12_DE[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Control", length(control_cols6)), rep("WD12w", length(wd12_cols)))
+colData_WD12 <- data.frame(
+  row.names = colnames(count_matrix_WD12),
+  condition = factor(sample_conditions, levels = c("Control", "WD12w"))
+)
+
+# Create DESeq2 object
+dds_WD12 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_WD12,
+  colData   = colData_WD12,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_WD12 <- DESeq(dds_WD12)
+
+# Extract results for WD12w vs Control
+res_WD12 <- results(dds_WD12, contrast = c("condition", "WD12w", "Control"))
+
+# Convert to data frame and order by p-value
+res_WD12_df <- as.data.frame(res_WD12)
+res_WD12_df$miRNA <- miRNA_names
+res_WD12_df <- res_WD12_df[, c("miRNA", setdiff(names(res_WD12_df), "miRNA"))]
+res_WD12_df <- res_WD12_df[order(res_WD12_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_WD12)
+
+# Save results to Excel
+write.xlsx(res_WD12_df, "DEmiRNAs_WD12w_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary - WD12w vs Control:\n",
+    "- Upregulated (log2FC > 0):", sum(res_WD12_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_WD12_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_WD12_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_WD12_df$log2FoldChange > 0 & res_WD12_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_WD12_df$log2FoldChange < 0 & res_WD12_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_WD12_df$log2FoldChange > 1 & res_WD12_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_WD12_df$log2FoldChange < -1 & res_WD12_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## DEN 9 months
+
+### No tumor vs Control
+
+```{r comparation_7_DEN9_NO_TUMOR_vs_Control, include=FALSE}
+# Select columns for each group
+control_cols7 <- grep("^D5\\.", names(data_raw_DEN9), value = TRUE)
+den9_cols    <- grep("^D7\\.", names(data_raw_DEN9), value = TRUE)
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_DEN9)[1]  
+data_DEN9_DE <- data_raw_DEN9[, c(miRNA_col, control_cols7, den9_cols)]
+miRNA_names <- data_DEN9_DE[[miRNA_col]]
+rownames(data_DEN9_DE) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_DEN9 <- data_DEN9_DE[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Control", length(control_cols7)), rep("DEN_HFD9m_adj", length(den9_cols)))
+colData_DEN9 <- data.frame(
+  row.names = colnames(count_matrix_DEN9),
+  condition = factor(sample_conditions, levels = c("Control", "DEN_HFD9m_adj"))
+)
+
+# Create DESeq2 object
+dds_DEN9 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_DEN9,
+  colData   = colData_DEN9,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_DEN9 <- DESeq(dds_DEN9)
+
+# Extract results for DEN HFD 9 months - adjacent tissue vs Control
+res_DEN9 <- results(dds_DEN9, contrast = c("condition", "DEN_HFD9m_adj", "Control"))
+
+# Convert to data frame and order by p-value
+res_DEN9_df <- as.data.frame(res_DEN9)
+res_DEN9_df$miRNA <- miRNA_names
+res_DEN9_df <- res_DEN9_df[, c("miRNA", setdiff(names(res_DEN9_df), "miRNA"))]
+res_DEN9_df <- res_DEN9_df[order(res_DEN9_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_DEN9)
+
+# Save results to Excel
+write.xlsx(res_DEN9_df, "DEmiRNAs_DEN_HFD9m_adj_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary - DEN_HFD9m_adj vs Control:\n",
+    "- Upregulated (log2FC > 0):", sum(res_DEN9_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_DEN9_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_DEN9_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_DEN9_df$log2FoldChange > 0 & res_DEN9_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_DEN9_df$log2FoldChange < 0 & res_DEN9_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_DEN9_df$log2FoldChange > 1 & res_DEN9_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_DEN9_df$log2FoldChange < -1 & res_DEN9_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+### Tumor vs Control
+
+```{r comparation_8_DEN9_TUMOR_vs_control, include=FALSE}
+# Select columns for each group
+control_cols7 <- grep("^D5\\.", names(data_raw_DEN9), value = TRUE)
+tumorDEN_cols <- grep("^D6\\.", names(data_raw_DEN9), value = TRUE)
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_DEN9)[1] 
+data_DEN9_tumor_DE <- data_raw_DEN9[, c(miRNA_col, control_cols7, tumorDEN_cols)]
+miRNA_names <- data_DEN9_tumor_DE[[miRNA_col]] 
+rownames(data_DEN9_tumor_DE) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_DEN9_tumor <- data_DEN9_tumor_DE[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Control", length(control_cols7)), rep("DEN_HFD9m_tumor", length(tumorDEN_cols)))
+colData_DEN9_tumor <- data.frame(
+  row.names = colnames(count_matrix_DEN9_tumor),
+  condition = factor(sample_conditions, levels = c("Control", "DEN_HFD9m_tumor"))
+)
+
+# Create DESeq2 object
+dds_DEN9_tumor <- DESeqDataSetFromMatrix(
+  countData = count_matrix_DEN9_tumor,
+  colData   = colData_DEN9_tumor,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_DEN9_tumor <- DESeq(dds_DEN9_tumor)
+
+# Extract results for DEN HFD 9 months - tumor tissue vs Control
+res_DEN9_tumor <- results(dds_DEN9_tumor, contrast = c("condition", "DEN_HFD9m_tumor", "Control"))
+
+# Convert to data frame and order by p-value
+res_DEN9_tumor_df <- as.data.frame(res_DEN9_tumor)
+res_DEN9_tumor_df$miRNA <- miRNA_names
+res_DEN9_tumor_df <- res_DEN9_tumor_df[, c("miRNA", setdiff(names(res_DEN9_tumor_df), "miRNA"))]
+res_DEN9_tumor_df <- res_DEN9_tumor_df[order(res_DEN9_tumor_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_DEN9_tumor)
+
+# Save results to Excel
+write.xlsx(res_DEN9_tumor_df, "DEmiRNAs_DEN_HFD9m_tumor_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary - DEN_HFD9m_tumor vs Control:\n",
+    "- Upregulated (log2FC > 0):", sum(res_DEN9_tumor_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_DEN9_tumor_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_DEN9_tumor_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_DEN9_tumor_df$log2FoldChange > 0 & res_DEN9_tumor_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_DEN9_tumor_df$log2FoldChange < 0 & res_DEN9_tumor_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_DEN9_tumor_df$log2FoldChange > 1 & res_DEN9_tumor_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_DEN9_tumor_df$log2FoldChange < -1 & res_DEN9_tumor_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+### Tumor vs Adjacent
+
+```{r comparation_9_DEN9_TUMOR_vs_DEN9_NO_TUMOR, include=FALSE}
+
+# Select columns for each group
+tumorDEN_cols <- grep("^D6\\.", names(data_raw_DEN9), value = TRUE)
+den9_cols    <- grep("^D7\\.", names(data_raw_DEN9), value = TRUE)
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_DEN9)[1]
+data_DEN9_tumor_vs_adj <- data_raw_DEN9[, c(miRNA_col, tumorDEN_cols, den9_cols)]
+miRNA_names <- data_DEN9_tumor_vs_adj[[miRNA_col]]
+rownames(data_DEN9_tumor_vs_adj) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_DEN9_2 <- data_DEN9_tumor_vs_adj[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Tumor", length(tumorDEN_cols)), rep("Adjacent", length(den9_cols)))
+colData_DEN9_2 <- data.frame(
+  row.names = colnames(count_matrix_DEN9_2),
+  condition = factor(sample_conditions, levels = c("Adjacent", "Tumor"))  
+)
+
+# Create DESeq2 object
+dds_DEN9_2 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_DEN9_2,
+  colData   = colData_DEN9_2,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_DEN9_2 <- DESeq(dds_DEN9_2)
+
+# Extract results for DEN HFD 9 months - tumor tissue vs DEN HFD 9 months - adjacent tissue
+res_DEN9_2 <- results(dds_DEN9_2, contrast = c("condition", "Tumor", "Adjacent"))
+
+# Convert to data frame and order by p-value
+res_DEN9_df_2 <- as.data.frame(res_DEN9_2)
+res_DEN9_df_2$miRNA <- miRNA_names
+res_DEN9_df_2 <- res_DEN9_df_2[, c("miRNA", setdiff(names(res_DEN9_df_2), "miRNA"))]
+res_DEN9_df_2 <- res_DEN9_df_2[order(res_DEN9_df_2$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_DEN9_2)
+
+# Save results to Excel
+write.xlsx(res_DEN9_df_2, "DEmiRNAs_DEN_HFD_9m_Tumor_vs_Adjacent.xlsx")
+
+cat("\nDifferential Expression Summary (Tumor vs Adjacent):\n",
+    "- Upregulated (log2FC > 0):", sum(res_DEN9_df_2$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_DEN9_df_2$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_DEN9_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_DEN9_df_2$log2FoldChange > 0 & res_DEN9_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_DEN9_df_2$log2FoldChange < 0 & res_DEN9_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_DEN9_df_2$log2FoldChange > 1 & res_DEN9_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_DEN9_df_2$log2FoldChange < -1 & res_DEN9_df_2$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## WD 26 weeks
+
+### No tumor vs Control
+
+```{r comparation_10_WD26_NO_TUMOR_vs_control, include=FALSE}
+# Select columns for each group
+control_cols8 <- grep("^M5\\.", names(data_raw_WD26), value = TRUE)   # Control samples
+adjacent_cols_WD26  <- grep("^M8\\.", names(data_raw_WD26), value = TRUE)   # Adjacent non-tumor tissue
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_WD26)[1]
+data_WD26_adj_vs_ctrl <- data_raw_WD26[, c(miRNA_col, control_cols8, adjacent_cols_WD26)]
+miRNA_names <- data_WD26_adj_vs_ctrl[[miRNA_col]]
+rownames(data_WD26_adj_vs_ctrl) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_WD26 <- data_WD26_adj_vs_ctrl[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Control", length(control_cols8)),
+                       rep("Adjacent", length(adjacent_cols_WD26)))
+colData_WD26 <- data.frame(
+  row.names = colnames(count_matrix_WD26),
+  condition = factor(sample_conditions, levels = c("Control", "Adjacent"))  
+)
+
+# Create DESeq2 object
+dds_WD26 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_WD26,
+  colData   = colData_WD26,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_WD26 <- DESeq(dds_WD26)
+
+# Extract results for WD26w - adjacent tissue vs Control
+res_WD26 <- results(dds_WD26, contrast = c("condition", "Adjacent", "Control"))
+
+# Convert to data frame and order by p-value
+res_WD26_df <- as.data.frame(res_WD26)
+res_WD26_df$miRNA <- miRNA_names
+res_WD26_df <- res_WD26_df[, c("miRNA", setdiff(names(res_WD26_df), "miRNA"))]
+res_WD26_df <- res_WD26_df[order(res_WD26_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_WD26)
+
+# Save results to Excel
+write.xlsx(res_WD26_df, "DEmiRNAs_WD26w_Adjacent_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary (Adjacent vs Control - WD26):\n",
+    "- Upregulated (log2FC > 0):", sum(res_WD26_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_WD26_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_WD26_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_WD26_df$log2FoldChange > 0 & res_WD26_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_WD26_df$log2FoldChange < 0 & res_WD26_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_WD26_df$log2FoldChange > 1 & res_WD26_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_WD26_df$log2FoldChange < -1 & res_WD26_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+### Tumor vs Control
+
+```{r comparation_11_WD26_TUMOR_vs_control, include=FALSE}
+# Select columns for each group
+control_cols8 <- grep("^M5\\.", names(data_raw_WD26), value = TRUE)   # Control samples
+tumor_cols_WD26   <- grep("^M9\\.", names(data_raw_WD26), value = TRUE)  # Tumor samples
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_WD26)[1]
+data_WD26_tumor_vs_ctrl <- data_raw_WD26[, c(miRNA_col, control_cols8, tumor_cols_WD26)]
+miRNA_names <- data_WD26_tumor_vs_ctrl[[miRNA_col]]
+rownames(data_WD26_tumor_vs_ctrl) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_WD26_2 <- data_WD26_tumor_vs_ctrl[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Control", length(control_cols8)),
+                       rep("Tumor",   length(tumor_cols_WD26)))
+colData_WD26_2 <- data.frame(
+  row.names = colnames(count_matrix_WD26_2),
+  condition = factor(sample_conditions, levels = c("Control", "Tumor")) 
+)
+
+# Create DESeq2 object
+dds_WD26_2 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_WD26_2,
+  colData   = colData_WD26_2,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_WD26_2 <- DESeq(dds_WD26_2)
+
+# Extract results for WD26w - tumor tissue vs Control
+res_WD26_2 <- results(dds_WD26_2, contrast = c("condition", "Tumor", "Control"))
+
+# Convert to data frame and order by p-value
+res_WD26_df_2 <- as.data.frame(res_WD26_2)
+res_WD26_df_2$miRNA <- miRNA_names
+res_WD26_df_2 <- res_WD26_df_2[, c("miRNA", setdiff(names(res_WD26_df_2), "miRNA"))]
+res_WD26_df_2 <- res_WD26_df_2[order(res_WD26_df_2$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_WD26_2)
+
+# Save results to Excel
+write.xlsx(res_WD26_df_2, "DEmiRNAs_WD26w_Tumor_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary (Tumor vs Control - WD26):\n",
+    "- Upregulated (log2FC > 0):", sum(res_WD26_df_2$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_WD26_df_2$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_WD26_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_WD26_df_2$log2FoldChange > 0 & res_WD26_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_WD26_df_2$log2FoldChange < 0 & res_WD26_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_WD26_df_2$log2FoldChange > 1 & res_WD26_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_WD26_df_2$log2FoldChange < -1 & res_WD26_df_2$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+### Tumor vs Adjacent
+
+```{r comparation_12_WD26_TUMOR_vs_WD26_NO_TUMOR, include=FALSE}
+# Select columns for each group
+adjacent_cols_WD26 <- grep("^M8\\.", names(data_raw_WD26), value = TRUE)  # Adjacent tissue samples
+tumor_cols_WD26    <- grep("^M9\\.", names(data_raw_WD26), value = TRUE)  # Tumor samples
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_WD26)[1]
+data_WD26_tumor_vs_adj <- data_raw_WD26[, c(miRNA_col, adjacent_cols_WD26, tumor_cols_WD26)]
+miRNA_names <- data_WD26_tumor_vs_adj[[miRNA_col]]
+rownames(data_WD26_tumor_vs_adj) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_WD26_4 <- data_WD26_tumor_vs_adj[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(rep("Adjacent", length(adjacent_cols_WD26)),
+                       rep("Tumor", length(tumor_cols_WD26)))
+colData_WD26_4 <- data.frame(
+  row.names = colnames(count_matrix_WD26_4),
+  condition = factor(sample_conditions, levels = c("Adjacent", "Tumor")) 
+)
+
+# Create DESeq2 object
+dds_WD26_4 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_WD26_4,
+  colData   = colData_WD26_4,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_WD26_4 <- DESeq(dds_WD26_4)
+
+# Extract results for WD26w - tumor tissue vs WD26w - adjacent tissue
+res_WD26_4 <- results(dds_WD26_4, contrast = c("condition", "Tumor", "Adjacent"))
+
+# Convert to data frame and order by p-value
+res_WD26_df_4 <- as.data.frame(res_WD26_4)
+res_WD26_df_4$miRNA <- miRNA_names
+res_WD26_df_4 <- res_WD26_df_4[, c("miRNA", setdiff(names(res_WD26_df_4), "miRNA"))]
+res_WD26_df_4 <- res_WD26_df_4[order(res_WD26_df_4$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_WD26_4)
+
+# Save results to Excel
+write.xlsx(res_WD26_df_4, "DEmiRNAs_WD26w_Tumor_vs_Adjacent.xlsx")
+
+cat("\nDifferential Expression Summary (Tumor vs Adjacent - WD26):\n",
+    "- Upregulated (log2FC > 0):", sum(res_WD26_df_4$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_WD26_df_4$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_WD26_df_4$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_WD26_df_4$log2FoldChange > 0 & res_WD26_df_4$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_WD26_df_4$log2FoldChange < 0 & res_WD26_df_4$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_WD26_df_4$log2FoldChange > 1 & res_WD26_df_4$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_WD26_df_4$log2FoldChange < -1 & res_WD26_df_4$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## Steatosis
+
+```{r comparation_13_steatosis_vs_controls, include=FALSE}
+# Select columns for each group
+control_cols_steatosis <- grep("^X1\\.|^D1\\.", names(data_raw_steatosis), value = TRUE)   # Control samples
+diet_cols_steatosis    <- grep("^X3\\.|^D2\\.", names(data_raw_steatosis), value = TRUE)   # Steatosis samples
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_steatosis)[1]
+data_steatosis_diet_vs_ctrl <- data_raw_steatosis[, c(miRNA_col, diet_cols_steatosis, control_cols_steatosis)]
+miRNA_names <- data_steatosis_diet_vs_ctrl[[miRNA_col]]
+rownames(data_steatosis_diet_vs_ctrl) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_steatosis <- data_steatosis_diet_vs_ctrl[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(
+  rep("Diet", length(diet_cols_steatosis)),
+  rep("Control", length(control_cols_steatosis))
+)
+colData_steatosis <- data.frame(
+  row.names = colnames(count_matrix_steatosis),
+  condition = factor(sample_conditions, levels = c("Control", "Diet")) 
+)
+
+# Create DESeq2 object
+dds_steatosis <- DESeqDataSetFromMatrix(
+  countData = count_matrix_steatosis,
+  colData   = colData_steatosis,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_steatosis <- DESeq(dds_steatosis)
+
+# Extract results for Steatosis vs Control
+res_steatosis <- results(dds_steatosis, contrast = c("condition", "Diet", "Control"))
+
+# Convert to data frame and order by p-value
+res_steatosis_df <- as.data.frame(res_steatosis)
+res_steatosis_df$miRNA <- miRNA_names
+res_steatosis_df <- res_steatosis_df[, c("miRNA", setdiff(names(res_steatosis_df), "miRNA"))]
+res_steatosis_df <- res_steatosis_df[order(res_steatosis_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_steatosis)
+
+# Save results to Excel
+write.xlsx(res_steatosis_df, "DEmiRNAs_Steatosis.xlsx")
+
+cat("\nDifferential Expression Summary (Diet vs Control - Steatosis):\n",
+    "- Upregulated (log2FC > 0):", sum(res_steatosis_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_steatosis_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_steatosis_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_steatosis_df$log2FoldChange > 0 & res_steatosis_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_steatosis_df$log2FoldChange < 0 & res_steatosis_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_steatosis_df$log2FoldChange > 1 & res_steatosis_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_steatosis_df$log2FoldChange < -1 & res_steatosis_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## MASH
+
+```{r comparation_14_MASH_vs_controls, include=FALSE}
+# Select columns for each group
+control_cols_MASH <- grep("^H1\\.|^M1\\.", names(data_raw_MASH), value = TRUE)   # Control samples
+mash_cols_MASH    <- grep("^H4\\.|^M3\\.", names(data_raw_MASH), value = TRUE)   # MASH samples
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_MASH)[1]
+data_MASH_diet_vs_ctrl <- data_raw_MASH[, c(miRNA_col, mash_cols_MASH, control_cols_MASH)]
+miRNA_names <- data_MASH_diet_vs_ctrl[[miRNA_col]]
+rownames(data_MASH_diet_vs_ctrl) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_MASH <- data_MASH_diet_vs_ctrl[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(
+  rep("MASH", length(mash_cols_MASH)),
+  rep("Control", length(control_cols_MASH))
+)
+colData_MASH <- data.frame(
+  row.names = colnames(count_matrix_MASH),
+  condition = factor(sample_conditions, levels = c("Control", "MASH"))  
+)
+
+# Create DESeq2 object
+dds_MASH <- DESeqDataSetFromMatrix(
+  countData = count_matrix_MASH,
+  colData   = colData_MASH,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_MASH <- DESeq(dds_MASH)
+
+# Extract results for MASH vs Control
+res_MASH <- results(dds_MASH, contrast = c("condition", "MASH", "Control"))
+
+# Convert to data frame and order by p-value
+res_MASH_df <- as.data.frame(res_MASH)
+res_MASH_df$miRNA <- miRNA_names
+res_MASH_df <- res_MASH_df[, c("miRNA", setdiff(names(res_MASH_df), "miRNA"))]
+res_MASH_df <- res_MASH_df[order(res_MASH_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_MASH)
+
+# Save results to Excel
+write.xlsx(res_MASH_df, "DEmiRNAs_MASH.xlsx")
+
+cat("\nDifferential Expression Summary (MASH vs Control):\n",
+    "- Upregulated (log2FC > 0):", sum(res_MASH_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_MASH_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_MASH_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_MASH_df$log2FoldChange > 0 & res_MASH_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_MASH_df$log2FoldChange < 0 & res_MASH_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_MASH_df$log2FoldChange > 1 & res_MASH_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_MASH_df$log2FoldChange < -1 & res_MASH_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## MASH-HCC
+
+```{r comparation_15_MASH_HCC_vs_controls, include=FALSE}
+# Select columns for each group
+control_cols_MASH_HCC <- grep("^H8\\.|^D3\\.", names(data_raw_MASH_HCC), value = TRUE)     # Control samples
+mashHCC_cols_MASH_HCC <- grep("^H11\\.|^D4\\.", names(data_raw_MASH_HCC), value = TRUE)    # MASH HCC samples
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_MASH_HCC)[1]
+data_MASH_HCC_vs_ctrl <- data_raw_MASH_HCC[, c(miRNA_col, mashHCC_cols_MASH_HCC, control_cols_MASH_HCC)]
+miRNA_names <- data_MASH_HCC_vs_ctrl[[miRNA_col]]
+rownames(data_MASH_HCC_vs_ctrl) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_MASH_HCC <- data_MASH_HCC_vs_ctrl[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(
+  rep("MASH_HCC", length(mashHCC_cols_MASH_HCC)),
+  rep("Control",  length(control_cols_MASH_HCC))
+)
+colData_MASH_HCC <- data.frame(
+  row.names = colnames(count_matrix_MASH_HCC),
+  condition = factor(sample_conditions, levels = c("Control", "MASH_HCC"))  
+)
+
+# Create DESeq2 object
+dds_MASH_HCC <- DESeqDataSetFromMatrix(
+  countData = count_matrix_MASH_HCC,
+  colData   = colData_MASH_HCC,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_MASH_HCC <- DESeq(dds_MASH_HCC)
+
+# Extract results for MASH-HCC vs Control
+res_MASH_HCC <- results(dds_MASH_HCC, contrast = c("condition", "MASH_HCC", "Control"))
+
+# Convert to data frame and order by p-value
+res_MASH_HCC_df <- as.data.frame(res_MASH_HCC)
+res_MASH_HCC_df$miRNA <- miRNA_names
+res_MASH_HCC_df <- res_MASH_HCC_df[, c("miRNA", setdiff(names(res_MASH_HCC_df), "miRNA"))]
+res_MASH_HCC_df <- res_MASH_HCC_df[order(res_MASH_HCC_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_MASH_HCC)
+
+# Save results to Excel
+write.xlsx(res_MASH_HCC_df, "DEmiRNAs_MASH_HCC.xlsx")
+
+cat("\nDifferential Expression Summary (MASH_HCC vs Control):\n",
+    "- Upregulated (log2FC > 0):", sum(res_MASH_HCC_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_MASH_HCC_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_MASH_HCC_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_MASH_HCC_df$log2FoldChange > 0 & res_MASH_HCC_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_MASH_HCC_df$log2FoldChange < 0 & res_MASH_HCC_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_MASH_HCC_df$log2FoldChange > 1 & res_MASH_HCC_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_MASH_HCC_df$log2FoldChange < -1 & res_MASH_HCC_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+## HCC
+
+### Adjacent versus Control
+
+```{r comparation_16_HCC_adjacent_vs_controls, include=FALSE}
+# Select columns for each group
+control_cols_HCC <- grep("^D5\\.|^M5\\.", names(data_raw_HCC), value = TRUE)     # Control samples
+adjacent_cols_HCC <- grep("^D7\\.|^M8\\.", names(data_raw_HCC), value = TRUE)   # Tumor-adjacent tissue
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_HCC)[1]
+data_HCC_adjacent_vs_ctrl <- data_raw_HCC[, c(miRNA_col, adjacent_cols_HCC, control_cols_HCC)]
+miRNA_names <- data_HCC_adjacent_vs_ctrl[[miRNA_col]]
+rownames(data_HCC_adjacent_vs_ctrl) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_HCC <- data_HCC_adjacent_vs_ctrl[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(
+  rep("TumorAdjacent", length(adjacent_cols_HCC)),
+  rep("Control",       length(control_cols_HCC))
+)
+colData_HCC <- data.frame(
+  row.names = colnames(count_matrix_HCC),
+  condition = factor(sample_conditions, levels = c("Control", "TumorAdjacent"))  
+)
+
+# Create DESeq2 object
+dds_HCC <- DESeqDataSetFromMatrix(
+  countData = count_matrix_HCC,
+  colData   = colData_HCC,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_HCC <- DESeq(dds_HCC)
+
+# Extract results for MASH-HCC vs Control
+res_HCC <- results(dds_HCC, contrast = c("condition", "TumorAdjacent", "Control"))
+
+# Convert to data frame and order by p-value
+res_HCC_df <- as.data.frame(res_HCC)
+res_HCC_df$miRNA <- miRNA_names
+res_HCC_df <- res_HCC_df[, c("miRNA", setdiff(names(res_HCC_df), "miRNA"))]
+res_HCC_df <- res_HCC_df[order(res_HCC_df$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_HCC)
+
+# Save results to Excel
+write.xlsx(res_HCC_df, "DEmiRNAs_HCC_Adjacent_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary (TumorAdjacent vs Control - HCC):\n",
+    "- Upregulated (log2FC > 0):", sum(res_HCC_df$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_HCC_df$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_HCC_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_HCC_df$log2FoldChange > 0 & res_HCC_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_HCC_df$log2FoldChange < 0 & res_HCC_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_HCC_df$log2FoldChange > 1 & res_HCC_df$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_HCC_df$log2FoldChange < -1 & res_HCC_df$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+### Tumor versus Control
+
+```{r comparation_17_HCC_Tumor_vs_controls, include=FALSE}
+# Select columns for each group
+control_cols_HCC <- grep("^D5\\.|^M5\\.", names(data_raw_HCC), value = TRUE)   # Control samples
+tumor_cols_HCC   <- grep("^D6\\.|^M9\\.", names(data_raw_HCC), value = TRUE)   # Tumor samples
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_HCC)[1]
+data_HCC_tumor_vs_ctrl <- data_raw_HCC[, c(miRNA_col, tumor_cols_HCC, control_cols_HCC)]
+miRNA_names <- data_HCC_tumor_vs_ctrl[[miRNA_col]]
+rownames(data_HCC_tumor_vs_ctrl) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_HCC_2 <- data_HCC_tumor_vs_ctrl[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(
+  rep("Tumor",   length(tumor_cols_HCC)),
+  rep("Control", length(control_cols_HCC))
+)
+colData_HCC_2 <- data.frame(
+  row.names = colnames(count_matrix_HCC_2),
+  condition = factor(sample_conditions, levels = c("Control", "Tumor")) 
+)
+
+# Create DESeq2 object
+dds_HCC_2 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_HCC_2,
+  colData   = colData_HCC_2,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_HCC_2 <- DESeq(dds_HCC_2)
+
+# Extract results for MASH-HCC vs Control
+res_HCC_2 <- results(dds_HCC_2, contrast = c("condition", "Tumor", "Control"))
+
+# Convert to data frame and order by p-value
+res_HCC_df_2 <- as.data.frame(res_HCC_2)
+res_HCC_df_2$miRNA <- miRNA_names
+res_HCC_df_2 <- res_HCC_df_2[, c("miRNA", setdiff(names(res_HCC_df_2), "miRNA"))]
+res_HCC_df_2 <- res_HCC_df_2[order(res_HCC_df_2$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_HCC_2)
+
+# Save results to Excel
+write.xlsx(res_HCC_df_2, "DEmiRNAs_HCC_Tumor_vs_Control.xlsx")
+
+cat("\nDifferential Expression Summary (Tumor vs Control - HCC):\n",
+    "- Upregulated (log2FC > 0):", sum(res_HCC_df_2$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_HCC_df_2$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_HCC_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_HCC_df_2$log2FoldChange > 0 & res_HCC_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_HCC_df_2$log2FoldChange < 0 & res_HCC_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_HCC_df_2$log2FoldChange > 1 & res_HCC_df_2$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_HCC_df_2$log2FoldChange < -1 & res_HCC_df_2$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+### Tumor versus Adjacent
+
+```{r comparation_18_HCC_tumor_vs_adjacent, include=FALSE}
+# Select columns for each group
+adjacent_cols_HCC <- grep("^D7\\.|^M8\\.", names(data_raw_HCC), value = TRUE)  # Adjacent tissue samples
+tumor_cols_HCC    <- grep("^D6\\.|^M9\\.", names(data_raw_HCC), value = TRUE)  # Tumor samples
+
+# Subset the full table to include only relevant columns and miRNA identifiers
+miRNA_col <- names(data_raw_HCC)[1]
+data_HCC_tumor_vs_adj <- data_raw_HCC[, c(miRNA_col, tumor_cols_HCC, adjacent_cols_HCC)]
+miRNA_names <- data_HCC_tumor_vs_adj[[miRNA_col]]
+rownames(data_HCC_tumor_vs_adj) <- make.names(miRNA_names, unique = TRUE)
+count_matrix_HCC_3 <- data_HCC_tumor_vs_adj[, -1]
+
+# Create metadata for DESeq2
+sample_conditions <- c(
+  rep("Tumor",    length(tumor_cols_HCC)),
+  rep("Adjacent", length(adjacent_cols_HCC))
+)
+colData_HCC_3 <- data.frame(
+  row.names = colnames(count_matrix_HCC_3),
+  condition = factor(sample_conditions, levels = c("Adjacent", "Tumor"))  
+)
+
+# Create DESeq2 object
+dds_HCC_3 <- DESeqDataSetFromMatrix(
+  countData = count_matrix_HCC_3,
+  colData   = colData_HCC_3,
+  design    = ~ condition
+)
+
+# Run DESeq normalization and differential analysis
+dds_HCC_3 <- DESeq(dds_HCC_3)
+
+# Extract results for MASH-HCC vs Control
+res_HCC_3 <- results(dds_HCC_3, contrast = c("condition", "Tumor", "Adjacent"))
+
+# Convert to data frame and order by p-value
+res_HCC_df_3 <- as.data.frame(res_HCC_3)
+res_HCC_df_3$miRNA <- miRNA_names
+res_HCC_df_3 <- res_HCC_df_3[, c("miRNA", setdiff(names(res_HCC_df_3), "miRNA"))]
+res_HCC_df_3 <- res_HCC_df_3[order(res_HCC_df_3$pvalue, na.last = NA), ]
+
+# Summary of results
+summary(res_HCC_3)
+
+# Save results to Excel
+write.xlsx(res_HCC_df_3, "DEmiRNAs_HCC_Tumor_vs_Adjacent.xlsx")
+
+cat("\nDifferential Expression Summary (Tumor vs Adjacent - HCC):\n",
+    "- Upregulated (log2FC > 0):", sum(res_HCC_df_3$log2FoldChange > 0, na.rm = TRUE), "\n",
+    "- Downregulated (log2FC < 0):", sum(res_HCC_df_3$log2FoldChange < 0, na.rm = TRUE), "\n",
+    "- Significant (padj < 0.05):", sum(res_HCC_df_3$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated:", sum(res_HCC_df_3$log2FoldChange > 0 & res_HCC_df_3$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated:", sum(res_HCC_df_3$log2FoldChange < 0 & res_HCC_df_3$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Upregulated (log2FC > 1):", sum(res_HCC_df_3$log2FoldChange > 1 & res_HCC_df_3$padj < 0.05, na.rm = TRUE), "\n",
+    "- Significant Downregulated (log2FC < -1):", sum(res_HCC_df_3$log2FoldChange < -1 & res_HCC_df_3$padj < 0.05, na.rm = TRUE), "\n"
+)
+```
+
+# MA and histogram plots
+
+## HFD 16 weeks
+
+```{r MAplot1_HFD, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_HFD_df$significant <- ifelse(res_HFD_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data1 <- subset(res_HFD_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_1 <- ggplot(plot_data1, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: HFD16w vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_1
+
+ggsave("MAplot_HFD.jpeg", plot = ma_plot_1, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_HFD.svg", plot = ma_plot_1, width = 12, height = 8, units = "in")
+
+```
+
+```{r Histogram1_HFD, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data1 <- subset(res_HFD_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_1 <- ggplot(plot_data1, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: HFD16w vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_1
+
+ggsave("Histogram_HFD.jpeg", plot = p_hist_1, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_HFD.svg", plot = p_hist_1, width = 12, height = 8, units = "in")
+
+```
+
+## HFCD 14 weeks
+
+```{r MAplot2_HFCD14w, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_HFCD14_df$significant <- ifelse(res_HFCD14_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data2 <- subset(res_HFCD14_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_2 <- ggplot(plot_data2, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: HFCD14w vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_2
+
+ggsave("MAplot_HFCD14.jpeg", plot = ma_plot_2, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_HFCD14.svg", plot = ma_plot_2, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram2_HFCD14, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data2 <- subset(res_HFCD14_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_2 <- ggplot(plot_data2, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: HFCD14w vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_2
+
+ggsave("Histogram_HFCD14.jpeg", plot = p_hist_2, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_HFCD14.svg", plot = p_hist_2, width = 12, height = 8, units = "in")
+
+```
+
+## HFCD 24 weeks
+
+```{r MAplot3_HFCD24w, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_HFCD24_df$significant <- ifelse(res_HFCD24_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data3 <- subset(res_HFCD24_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_3 <- ggplot(plot_data3, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: HFCD24w vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_3
+
+ggsave("MAplot_HFCD24.jpeg", plot = ma_plot_3, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_HFCD24.svg", plot = ma_plot_3, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram3_HFCD24, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data3 <- subset(res_HFCD24_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_3 <- ggplot(plot_data3, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: HFCD24w vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_3
+
+ggsave("Histogram_HFCD24.jpeg", plot = p_hist_3, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_HFCD24.svg", plot = p_hist_3, width = 12, height = 8, units = "in")
+
+```
+
+## DEN 3 months
+
+```{r MAplot4_DEN3, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_DEN3_df$significant <- ifelse(res_DEN3_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data4 <- subset(res_DEN3_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_4 <- ggplot(plot_data4, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: DEN3 vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_4
+
+ggsave("MAplot_DEN3.jpeg", plot = ma_plot_4, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_DEN3.svg", plot = ma_plot_4, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram4_DEN3, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data4 <- subset(res_DEN3_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_4 <- ggplot(plot_data4, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: DEN3 vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_4
+
+ggsave("Histogram_DEN3.jpeg", plot = p_hist_4, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_DEN3.svg", plot = p_hist_4, width = 12, height = 8, units = "in")
+
+```
+
+## DEN 6 months
+
+```{r MAplot5_DEN6, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_DEN6_df$significant <- ifelse(res_DEN6_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data5 <- subset(res_DEN6_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_5 <- ggplot(plot_data5, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: DEN6 vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_5
+
+ggsave("MAplot_DEN6.jpeg", plot = ma_plot_5, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_DEN6.svg", plot = ma_plot_5, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram5_DEN6, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data5 <- subset(res_DEN6_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_5 <- ggplot(plot_data5, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: DEN6 vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_5
+
+ggsave("Histogram_DEN6.jpeg", plot = p_hist_5, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_DEN6.svg", plot = p_hist_5, width = 12, height = 8, units = "in")
+
+```
+
+## WD 12 weeks
+
+```{r MAplot6_WD12, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_WD12_df$significant <- ifelse(res_WD12_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data6 <- subset(res_WD12_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_6 <- ggplot(plot_data6, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: WD12w vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_6
+
+ggsave("MAplot_WD12.jpeg", plot = ma_plot_6, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_WD12.svg", plot = ma_plot_6, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram6_WD12, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data6 <- subset(res_WD12_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_6 <- ggplot(plot_data6, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: WD12 vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_6
+
+ggsave("Histogram_WD12.jpeg", plot = p_hist_6, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_WD12.svg", plot = p_hist_6, width = 12, height = 8, units = "in")
+
+```
+
+## DEN 9 months
+
+### No tumor vs Control
+
+```{r MAplot7_DEN9_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_DEN9_df$significant <- ifelse(res_DEN9_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data7 <- subset(res_DEN9_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_7 <- ggplot(plot_data7, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: DEN9 - No Tumor vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_7
+
+ggsave("MAplot_DEN9_No_tumor_vs_Control.jpeg", plot = ma_plot_7, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_DEN9_No_tumor_vs_Control.svg", plot = ma_plot_7, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram7_DEN9_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data7 <- subset(res_DEN9_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_7 <- ggplot(plot_data7, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: DEN9 - No tumor vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_7
+
+ggsave("Histogram_DEN9_No_tumor_vs_Control.jpeg", plot = p_hist_7, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_DEN9_No_tumor_vs_Control.svg", plot = p_hist_7, width = 12, height = 8, units = "in")
+
+```
+
+### Tumor vs Control
+
+```{r MAplot8_DEN9_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_DEN9_tumor_df$significant <- ifelse(res_DEN9_tumor_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data8 <- subset(res_DEN9_tumor_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_8 <- ggplot(plot_data8, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: DEN9 - Tumor vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_8
+
+ggsave("MAplot_DEN9_Tumor_vs_Control.jpeg", plot = ma_plot_8, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_DEN9_Tumor_vs_Control.svg", plot = ma_plot_8, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram8_DEN9_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data8 <- subset(res_DEN9_tumor_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_8 <- ggplot(plot_data8, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: DEN9 - Tumor vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_8
+
+ggsave("Histogram_DEN9_Tumor_vs_Control.jpeg", plot = p_hist_8, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_DEN9_Tumor_vs_Control.svg", plot = p_hist_8, width = 12, height = 8, units = "in")
+
+```
+
+### Tumor vs Adjacent
+
+```{r MAplot9_DEN9_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_DEN9_df_2$significant <- ifelse(res_DEN9_df_2$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data9 <- subset(res_DEN9_df_2, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_9 <- ggplot(plot_data9, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: DEN9 - Tumor vs Adjacent",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_9
+
+ggsave("MAplot_DEN9_Tumor_vs_Adjacent.jpeg", plot = ma_plot_9, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_DEN9_Tumor_vs_Adjacent.svg", plot = ma_plot_9, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram9_DEN9_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data9 <- subset(res_DEN9_df_2, !is.na(pvalue))
+
+# Create histogram
+p_hist_9 <- ggplot(plot_data9, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: DEN9 - Tumor vs Adjacent",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_9
+
+ggsave("Histogram_DEN9_Tumor_vs_Adjacent.jpeg", plot = p_hist_9, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_DEN9_Tumor_vs_Adjacent.svg", plot = p_hist_9, width = 12, height = 8, units = "in")
+
+```
+
+## WD 26 weeks
+
+### No tumor vs Control
+
+```{r MAplot10_WD26_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_WD26_df$significant <- ifelse(res_WD26_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data10 <- subset(res_WD26_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_10 <- ggplot(plot_data10, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: WD26 - No Tumor vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_10
+
+ggsave("MAplot_WD26_No_Tumor_vs_Control.jpeg", plot = ma_plot_10, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_WD26_No_Tumor_vs_Control.svg", plot = ma_plot_10, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram10_WD26_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data10 <- subset(res_WD26_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_10 <- ggplot(plot_data10, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: WD26 - No Tumor vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_10
+
+ggsave("Histogram_WD26_No_Tumor_vs_Control.jpeg", plot = p_hist_10, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_WD26_No_Tumor_vs_Control.svg", plot = p_hist_10, width = 12, height = 8, units = "in")
+
+```
+
+### Tumor vs Control
+
+```{r MAplot11_WD26_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_WD26_df_2$significant <- ifelse(res_WD26_df_2$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data11 <- subset(res_WD26_df_2, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_11 <- ggplot(plot_data11, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: WD26 - Tumor vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_11
+
+ggsave("MAplot_WD26_Tumor_vs_Control.jpeg", plot = ma_plot_11, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_WD26_Tumor_vs_Control.svg", plot = ma_plot_11, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram11_WD26_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data11 <- subset(res_WD26_df_2, !is.na(pvalue))
+
+# Create histogram
+p_hist_11 <- ggplot(plot_data11, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: WD26 - Tumor vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_11
+
+ggsave("Histogram_WD26_Tumor_vs_Control.jpeg", plot = p_hist_11, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_WD26_Tumor_vs_Control.svg", plot = p_hist_11, width = 12, height = 8, units = "in")
+
+```
+
+### Tumor vs Adjacent
+
+```{r MAplot12_WD26_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_WD26_df_4$significant <- ifelse(res_WD26_df_4$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data13 <- subset(res_WD26_df_4, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_13 <- ggplot(plot_data13, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: WD26 - Tumor vs Adjacent",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_13
+
+ggsave("MAplot_WD26_Tumor_vs_Adjacent.jpeg", plot = ma_plot_13, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_WD26_Tumor_vs_Adjacent.svg", plot = ma_plot_13, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram12_WD26_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data13 <- subset(res_WD26_df_4, !is.na(pvalue))
+
+# Create histogram
+p_hist_13 <- ggplot(plot_data13, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: WD26 - Tumor vs Adjacent",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_13
+
+ggsave("Histogram_WD26_Tumor_vs_Adjacent.jpeg", plot = p_hist_13, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_WD26_Tumor_vs_Adjacent.svg", plot = p_hist_13, width = 12, height = 8, units = "in")
+
+```
+
+## Steatosis
+
+```{r MAplot13_steatosis, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_steatosis_df$significant <- ifelse(res_steatosis_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data20 <- subset(res_steatosis_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_20 <- ggplot(plot_data20, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: Steatosis",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_20
+
+ggsave("MAplot_Steatosis.jpeg", plot = ma_plot_20, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_Steatosis.svg", plot = ma_plot_20, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram20_steatosis, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data20 <- subset(res_steatosis_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_20 <- ggplot(plot_data20, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: Steatosis",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_20
+
+ggsave("Histogram_Steatosis.jpeg", plot = p_hist_20, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_Steatosis.svg", plot = p_hist_20, width = 12, height = 8, units = "in")
+
+```
+
+## MASH
+
+```{r MAplot14_MASH, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_MASH_df$significant <- ifelse(res_MASH_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data21 <- subset(res_MASH_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_21 <- ggplot(plot_data21, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: MASH",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_21
+
+ggsave("MAplot_MASH.jpeg", plot = ma_plot_21, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_MASH.svg", plot = ma_plot_21, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram14_MASH, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data21 <- subset(res_MASH_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_21 <- ggplot(plot_data21, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: MASH",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_21
+
+ggsave("Histogram_MASH.jpeg", plot = p_hist_21, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_MASH.svg", plot = p_hist_21, width = 12, height = 8, units = "in")
+
+```
+
+## MASH-HCC
+
+```{r MAplot15_MASH_HCC, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_MASH_HCC_df$significant <- ifelse(res_MASH_HCC_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data22 <- subset(res_MASH_HCC_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_22 <- ggplot(plot_data22, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: MASH_HCC",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_22
+
+ggsave("MAplot_MASH_HCC.jpeg", plot = ma_plot_22, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_MASH_HCC.svg", plot = ma_plot_22, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram15_MASH_HCC, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data22 <- subset(res_MASH_HCC_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_22 <- ggplot(plot_data22, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: MASH_HCC",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_22
+
+ggsave("Histogram_MASH_HCC.jpeg", plot = p_hist_22, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_MASH_HCC.svg", plot = p_hist_22, width = 12, height = 8, units = "in")
+
+```
+
+## HCC
+
+### Adjacent versus Control
+
+```{r MAplot16_HCC_adjacent_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_HCC_df$significant <- ifelse(res_HCC_df$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data23 <- subset(res_HCC_df, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_23 <- ggplot(plot_data23, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: HCC - Adjacent vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_23
+
+ggsave("MAplot_HCC_Adjacent_vs_Control.jpeg", plot = ma_plot_23, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_HCC_Adjacent_vs_Control.svg", plot = ma_plot_23, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram16_HCC_adjacent_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data23 <- subset(res_HCC_df, !is.na(pvalue))
+
+# Create histogram
+p_hist_23 <- ggplot(plot_data23, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: HCC - Adjacent vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+
+p_hist_23
+
+ggsave("Histogram_HCC_Adjacent_vs_Control.jpeg", plot = p_hist_23, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_HCC_Adjacent_vs_Control.svg", plot = p_hist_23, width = 12, height = 8, units = "in")
+
+```
+
+### Tumor versus Control
+
+```{r MAplot17_HCC_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_HCC_df_2$significant <- ifelse(res_HCC_df_2$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data24 <- subset(res_HCC_df_2, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_24 <- ggplot(plot_data24, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: HCC - Tumor vs Control",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+ma_plot_24
+
+ggsave("MAplot_HCC_Tumor_vs_Control.jpeg", plot = ma_plot_24, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_HCC_Tumor_vs_Control.svg", plot = ma_plot_24, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram17_HCC_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data24 <- subset(res_HCC_df_2, !is.na(pvalue))
+
+# Create histogram
+p_hist_24 <- ggplot(plot_data24, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: HCC - Tumor vs Control",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_24
+
+ggsave("Histogram_HCC_Tumor_vs_Control.jpeg", plot = p_hist_24, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_HCC_Tumor_vs_Control.svg", plot = p_hist_24, width = 12, height = 8, units = "in")
+
+```
+
+### Tumor versus Adjacent
+
+```{r MAplot18_HCC_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Prepare data
+res_HCC_df_3$significant <- ifelse(res_HCC_df_3$padj < 0.05, "Significant", "Not Significant")
+
+# Remove rows with NA in log2FoldChange or baseMean
+plot_data25 <- subset(res_HCC_df_3, !is.na(log2FoldChange) & !is.na(baseMean))
+
+# Create ggplot MA plot
+ma_plot_25 <- ggplot(plot_data25, aes(x = log10(baseMean), y = log2FoldChange)) +
+  geom_point(aes(color = significant), alpha = 0.6, size = 2.5) +
+  scale_color_manual(values = c("Significant" = "red", "Not Significant" = "black")) +
+  geom_hline(yintercept = c(-1, 1), color = "blue", linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "MA Plot: HCC - Tumor vs Adjacent",
+    x = "log10(baseMean)",
+    y = "log2 Fold Change",
+    color = "DE Status"
+  )+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+
+ma_plot_25
+
+ggsave("MAplot_HCC_Tumor_vs_Adjacent.jpeg", plot = ma_plot_25, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("MAplot_HCC_Tumor_vs_Adjacent.svg", plot = ma_plot_25, width = 12, height = 8, units = "in")
+
+```
+
+```{r histogram18_HCC_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Remove p-values NA
+plot_data25 <- subset(res_HCC_df_3, !is.na(pvalue))
+
+# Create histogram
+p_hist_25 <- ggplot(plot_data25, aes(x = pvalue)) +
+  geom_histogram(binwidth = 0.02, fill = "grey", color = "black") +
+  labs(
+    title = "P-value Distribution: HCC - Tumor vs Adjacent",
+    x = "P-value",
+    y = "Count"
+  ) +
+  theme_minimal()+
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+  )
+
+p_hist_25
+
+ggsave("Histogram_HCC_Tumor_vs_Adjacent.jpeg", plot = p_hist_25, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Histogram_HCC_Tumor_vs_Adjacent.svg", plot = p_hist_25, width = 12, height = 8, units = "in")
+
+```
+
+# Volcano Plots
+
+## HFD 16 weeks
+
+```{r volcano1_HFD_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol1 <- subset(res_HFD_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol1$negLogP <- -log10(plotVol1$pvalue)
+
+# Assign DE status
+plotVol1$status <- "Not Significant"
+plotVol1$status[plotVol1$log2FoldChange > 1 & plotVol1$pvalue < 0.05] <- "Up"
+plotVol1$status[plotVol1$log2FoldChange < -1 & plotVol1$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol1$status <- factor(plotVol1$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot <- ggplot(plotVol1, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: HFD16w vs Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot
+
+# Save plots
+ggsave("VolcanoPlot_HFD.jpeg", plot = volcano_plot, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_HFD.svg", plot = volcano_plot, width = 12, height = 8, units = "in")
+```
+
+## HFCD 14 weeks
+
+```{r volcano2_HFCD14_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol2 <- subset(res_HFCD14_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol2$negLogP <- -log10(plotVol2$pvalue)
+
+# Assign DE status
+plotVol2$status <- "Not Significant"
+plotVol2$status[plotVol2$log2FoldChange > 1 & plotVol2$pvalue < 0.05] <- "Up"
+plotVol2$status[plotVol2$log2FoldChange < -1 & plotVol2$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol2$status <- factor(plotVol2$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot2 <- ggplot(plotVol2, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: HFCD14w vs Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot2
+
+# Save plots
+ggsave("VolcanoPlot_HFCD14.jpeg", plot = volcano_plot2, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_HFCD14.svg", plot = volcano_plot2, width = 12, height = 8, units = "in")
+```
+
+## HFCD 24 weeks
+
+```{r volcano3_HFCD24_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol3 <- subset(res_HFCD24_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol3$negLogP <- -log10(plotVol3$pvalue)
+
+# Assign DE status
+plotVol3$status <- "Not Significant"
+plotVol3$status[plotVol3$log2FoldChange > 1 & plotVol3$pvalue < 0.05] <- "Up"
+plotVol3$status[plotVol3$log2FoldChange < -1 & plotVol3$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol3$status <- factor(plotVol3$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot3 <- ggplot(plotVol3, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: HFCD24w vs Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot3
+
+# Save plots
+ggsave("VolcanoPlot_HFCD24.jpeg", plot = volcano_plot3, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_HFCD24.svg", plot = volcano_plot3, width = 12, height = 8, units = "in")
+```
+
+## DEN 3 months
+
+```{r volcano4_DEN3_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol4 <- subset(res_DEN3_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol4$negLogP <- -log10(plotVol4$pvalue)
+
+# Assign DE status
+plotVol4$status <- "Not Significant"
+plotVol4$status[plotVol4$log2FoldChange > 1 & plotVol4$pvalue < 0.05] <- "Up"
+plotVol4$status[plotVol4$log2FoldChange < -1 & plotVol4$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol4$status <- factor(plotVol4$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot4 <- ggplot(plotVol4, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: DEN3 vs Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot4
+
+# Save plots
+ggsave("VolcanoPlot_DEN3.jpeg", plot = volcano_plot4, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_DEN3.svg", plot = volcano_plot4, width = 12, height = 8, units = "in")
+
+```
+
+## DEN 6 months
+
+```{r volcano5_DEN6_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol5 <- subset(res_DEN6_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol5$negLogP <- -log10(plotVol5$pvalue)
+
+# Assign DE status
+plotVol5$status <- "Not Significant"
+plotVol5$status[plotVol5$log2FoldChange > 1 & plotVol5$pvalue < 0.05] <- "Up"
+plotVol5$status[plotVol5$log2FoldChange < -1 & plotVol5$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol5$status <- factor(plotVol5$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot5 <- ggplot(plotVol5, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: DEN6 vs Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot5
+
+# Save plots
+ggsave("VolcanoPlot_DEN6.jpeg", plot = volcano_plot5, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_DEN6.svg", plot = volcano_plot5, width = 12, height = 8, units = "in")
+```
+
+## WD 12 weeks
+
+```{r volcano6_WD12_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol6 <- subset(res_WD12_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol6$negLogP <- -log10(plotVol6$pvalue)
+
+# Assign DE status
+plotVol6$status <- "Not Significant"
+plotVol6$status[plotVol6$log2FoldChange > 1 & plotVol6$pvalue < 0.05] <- "Up"
+plotVol6$status[plotVol6$log2FoldChange < -1 & plotVol6$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol6$status <- factor(plotVol6$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot6 <- ggplot(plotVol6, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: WD12 vs Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot6
+
+# Save plots
+ggsave("VolcanoPlot_WD12.jpeg", plot = volcano_plot6, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_WD12.svg", plot = volcano_plot6, width = 12, height = 8, units = "in")
+```
+
+## DEN 9 months
+
+### No tumor vs Control
+
+```{r volcano7_DEN9_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol7 <- subset(res_DEN9_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol7$negLogP <- -log10(plotVol7$pvalue)
+
+# Assign DE status
+plotVol7$status <- "Not Significant"
+plotVol7$status[plotVol7$log2FoldChange > 1 & plotVol7$pvalue < 0.05] <- "Up"
+plotVol7$status[plotVol7$log2FoldChange < -1 & plotVol7$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol7$status <- factor(plotVol7$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot7 <- ggplot(plotVol7, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: DEN9 - No Tumor vs Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot7
+
+# Save plots
+ggsave("VolcanoPlot_DEN9_No_Tumor_vs_Control.jpeg", plot = volcano_plot7, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_DEN9_No_Tumor_vs_Control.svg", plot = volcano_plot7, width = 12, height = 8, units = "in")
+```
+
+### Tumor vs Control
+
+```{r volcano8_DEN9_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol8 <- subset(res_DEN9_tumor_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol8$negLogP <- -log10(plotVol8$pvalue)
+
+# Assign DE status
+plotVol8$status <- "Not Significant"
+plotVol8$status[plotVol8$log2FoldChange > 1 & plotVol8$pvalue < 0.05] <- "Up"
+plotVol8$status[plotVol8$log2FoldChange < -1 & plotVol8$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol8$status <- factor(plotVol8$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot8 <- ggplot(plotVol8, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: DEN9 - Tumor vs Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot8
+
+# Save plots
+ggsave("VolcanoPlot_DEN9_Tumor_vs_Control.jpeg", plot = volcano_plot8, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_DEN9_Tumor_vs_Control.svg", plot = volcano_plot8, width = 12, height = 8, units = "in")
+```
+
+### Tumor vs Adjacent
+
+```{r volcano9_DEN9_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol9 <- subset(res_DEN9_df_2, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol9$negLogP <- -log10(plotVol9$pvalue)
+
+# Assign DE status
+plotVol9$status <- "Not Significant"
+plotVol9$status[plotVol9$log2FoldChange > 1 & plotVol9$pvalue < 0.05] <- "Up"
+plotVol9$status[plotVol9$log2FoldChange < -1 & plotVol9$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol9$status <- factor(plotVol9$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot9 <- ggplot(plotVol9, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: DEN9 - Tumor vs Adjacent",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot9
+
+# Save plots
+ggsave("VolcanoPlot_DEN9_Tumor_vs_Adjacent.jpeg", plot = volcano_plot9, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_DEN9_Tumor_vs_Adjacent.svg", plot = volcano_plot9, width = 12, height = 8, units = "in")
+```
+
+## WD 26 weeks
+
+### No tumor vs Control
+
+```{r volcano10_WD26_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol10 <- subset(res_WD26_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol10$negLogP <- -log10(plotVol10$pvalue)
+
+# Assign DE status
+plotVol10$status <- "Not Significant"
+plotVol10$status[plotVol10$log2FoldChange > 1 & plotVol10$pvalue < 0.05] <- "Up"
+plotVol10$status[plotVol10$log2FoldChange < -1 & plotVol10$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol10$status <- factor(plotVol10$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot10 <- ggplot(plotVol10, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: WD26 - No Tumor vs Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot10
+
+# Save plots
+ggsave("VolcanoPlot_WD26_No_Tumor_vs_Control.jpeg", plot = volcano_plot10, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_WD26_No_Tumor_vs_Control.svg", plot = volcano_plot10, width = 12, height = 8, units = "in")
+```
+
+### Tumor vs Control
+
+```{r volcano11_WD26_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol11 <- subset(res_WD26_df_2, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol11$negLogP <- -log10(plotVol11$pvalue)
+
+# Assign DE status
+plotVol11$status <- "Not Significant"
+plotVol11$status[plotVol11$log2FoldChange > 1 & plotVol11$pvalue < 0.05] <- "Up"
+plotVol11$status[plotVol11$log2FoldChange < -1 & plotVol11$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol11$status <- factor(plotVol11$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot11 <- ggplot(plotVol11, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: WD26 - Tumor vs Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot11
+
+# Save plots
+ggsave("VolcanoPlot_WD26_Tumor_vs_Control.jpeg", plot = volcano_plot11, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_WD26_Tumor_vs_Control.svg", plot = volcano_plot11, width = 12, height = 8, units = "in")
+```
+
+### Tumor vs Adjacent
+
+```{r volcano12_WD26_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol13 <- subset(res_WD26_df_4, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol13$negLogP <- -log10(plotVol13$pvalue)
+
+# Assign DE status
+plotVol13$status <- "Not Significant"
+plotVol13$status[plotVol13$log2FoldChange > 1 & plotVol13$pvalue < 0.05] <- "Up"
+plotVol13$status[plotVol13$log2FoldChange < -1 & plotVol13$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol13$status <- factor(plotVol13$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot13 <- ggplot(plotVol13, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: WD26 - Tumor vs Adjacent",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot13
+
+# Save plots
+ggsave("VolcanoPlot_WD26_Tumor_vs_Adjacent.jpeg", plot = volcano_plot13, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_WD26_Tumor_vs_Adjacent.svg", plot = volcano_plot13, width = 12, height = 8, units = "in")
+```
+
+## Steatosis
+
+```{r volcano13_steatosis, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol20 <- subset(res_steatosis_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol20$negLogP <- -log10(plotVol20$pvalue)
+
+# Assign DE status
+plotVol20$status <- "Not Significant"
+plotVol20$status[plotVol20$log2FoldChange > 1 & plotVol20$pvalue < 0.05] <- "Up"
+plotVol20$status[plotVol20$log2FoldChange < -1 & plotVol20$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol20$status <- factor(plotVol20$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot20 <- ggplot(plotVol20, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: Steatosis",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot20
+
+# Save plots
+ggsave("VolcanoPlot_Steatosis.jpeg", plot = volcano_plot20, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_Steatosis.svg", plot = volcano_plot20, width = 12, height = 8, units = "in")
+```
+
+## MASH
+
+```{r volcano14_MASH, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol21 <- subset(res_MASH_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol21$negLogP <- -log10(plotVol21$pvalue)
+
+# Assign DE status
+plotVol21$status <- "Not Significant"
+plotVol21$status[plotVol21$log2FoldChange > 1 & plotVol21$pvalue < 0.05] <- "Up"
+plotVol21$status[plotVol21$log2FoldChange < -1 & plotVol21$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol21$status <- factor(plotVol21$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot21 <- ggplot(plotVol21, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: MASH",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot21
+
+# Save plots
+ggsave("VolcanoPlot_MASH.jpeg", plot = volcano_plot21, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_MASH.svg", plot = volcano_plot21, width = 12, height = 8, units = "in")
+```
+
+## MASH_HCC
+
+```{r volcano15_MASH_HCC, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol22 <- subset(res_MASH_HCC_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol22$negLogP <- -log10(plotVol22$pvalue)
+
+# Assign DE status
+plotVol22$status <- "Not Significant"
+plotVol22$status[plotVol22$log2FoldChange > 1 & plotVol22$pvalue < 0.05] <- "Up"
+plotVol22$status[plotVol22$log2FoldChange < -1 & plotVol22$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol22$status <- factor(plotVol22$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot22 <- ggplot(plotVol22, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: MASH - HCC",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot22
+
+# Save plots
+ggsave("VolcanoPlot_MASH_HCC.jpeg", plot = volcano_plot22, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_MASH_HCC.svg", plot = volcano_plot22, width = 12, height = 8, units = "in")
+```
+
+## HCC
+
+### Adjacent versus Control
+
+```{r volcano16_HCC_adjacent_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol23 <- subset(res_HCC_df, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol23$negLogP <- -log10(plotVol23$pvalue)
+
+# Assign DE status
+plotVol23$status <- "Not Significant"
+plotVol23$status[plotVol23$log2FoldChange > 1 & plotVol23$pvalue < 0.05] <- "Up"
+plotVol23$status[plotVol23$log2FoldChange < -1 & plotVol23$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol23$status <- factor(plotVol23$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot23 <- ggplot(plotVol23, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: HCC - Adjacent versus Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot23
+
+# Save plots
+ggsave("VolcanoPlot_HCC_Adjacent_vs_Control.jpeg", plot = volcano_plot23, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_HCC_Adjacent_vs_Control.svg", plot = volcano_plot23, width = 12, height = 8, units = "in")
+```
+
+### Tumor versus Control
+
+```{r volcano17_HCC_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol24 <- subset(res_HCC_df_2, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol24$negLogP <- -log10(plotVol24$pvalue)
+
+# Assign DE status
+plotVol24$status <- "Not Significant"
+plotVol24$status[plotVol24$log2FoldChange > 1 & plotVol24$pvalue < 0.05] <- "Up"
+plotVol24$status[plotVol24$log2FoldChange < -1 & plotVol24$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol24$status <- factor(plotVol24$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot24 <- ggplot(plotVol24, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: HCC - Tumor versus Control",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot24
+
+# Save plots
+ggsave("VolcanoPlot_HCC_Tumor_vs_Control.jpeg", plot = volcano_plot24, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_HCC_Tumor_vs_Control.svg", plot = volcano_plot24, width = 12, height = 8, units = "in")
+```
+
+### Tumor versus Adjacent
+
+```{r volcano18_HCC_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+plotVol25 <- subset(res_HCC_df_3, !is.na(log2FoldChange) & !is.na(pvalue))
+
+# Add -log10(p-value)
+plotVol25$negLogP <- -log10(plotVol25$pvalue)
+
+# Assign DE status
+plotVol25$status <- "Not Significant"
+plotVol25$status[plotVol25$log2FoldChange > 1 & plotVol25$pvalue < 0.05] <- "Up"
+plotVol25$status[plotVol25$log2FoldChange < -1 & plotVol25$pvalue < 0.05] <- "Down"
+
+# Convert to factor for custom color scale
+plotVol25$status <- factor(plotVol25$status, levels = c("Up", "Down", "Not Significant"))
+
+# Create volcano plot
+volcano_plot25 <- ggplot(plotVol25, aes(x = log2FoldChange, y = negLogP, color = status)) +
+  geom_point(size = 3.5, alpha = 0.8) +
+  scale_color_manual(values = c("Up" = "tomato", "Down" = "steelblue", "Not Significant" = "gray")) +
+  geom_vline(xintercept = c(-1, 1), linetype = "dashed") +
+  geom_hline(yintercept = -log10(0.05), linetype = "dashed") +
+  theme_minimal() +
+  labs(
+    title = "Volcano Plot: HCC - Tumor versus Adjacent",
+    x = "log2 Fold-Change",
+    y = "-log10 P-Value",
+    color = "DE Status"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5, size = 24, face = "bold"),
+    axis.title = element_text(size = 19),
+    axis.text = element_text(size = 15),
+    legend.title = element_text(size = 20),
+    legend.text = element_text(size = 19)
+  )
+
+volcano_plot25
+
+# Save plots
+ggsave("VolcanoPlot_HCC_Tumor_vs_Adjacent.jpeg", plot = volcano_plot25, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("VolcanoPlot_HCC_Tumor_vs_Adjacent.svg", plot = volcano_plot25, width = 12, height = 8, units = "in")
+```
+
+# Heatmaps
+
+```{r log_CPM_tables, include=FALSE}
+
+log_geral_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_cpm_calc.xlsx", sheet = "Sheet1")
+
+log_HFD_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_HFD_calc.xlsx", sheet = "Sheet1")
+log_HFCD14_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_HFCD14_calc.xlsx", sheet = "Sheet1")
+log_HFCD24_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_HFCD24_calc.xlsx", sheet = "Sheet1")
+log_DEN3_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_DEN3_calc.xlsx", sheet = "Sheet1")
+log_DEN6_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_DEN6_calc.xlsx", sheet = "Sheet1")
+log_DEN9_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_DEN9_calc.xlsx", sheet = "Sheet1")
+log_WD12_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_WD12_calc.xlsx", sheet = "Sheet1")
+log_WD26_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_WD26_calc.xlsx", sheet = "Sheet1")
+
+log_HFCD_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_HFCD_calc.xlsx", sheet = "Sheet1")
+log_DEN_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_DEN_calc.xlsx", sheet = "Sheet1")
+log_WD_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_WD_calc.xlsx", sheet = "Sheet1")
+log_steatosis_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_steatosis_calc.xlsx", sheet = "Sheet1")
+log_MASH_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_MASH_calc.xlsx", sheet = "Sheet1")
+log_MASH_HCC_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_MASH_HCC_calc.xlsx", sheet = "Sheet1")
+log_HCC_calc <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/Resultados finais/log CPM calc/log_HCC_calc.xlsx", sheet = "Sheet1")
+```
+
+```{r convert_tibbles_to_dataframes, include=FALSE}
+
+log_geral_calc     <- as.data.frame(log_geral_calc)
+
+log_HFD_calc       <- as.data.frame(log_HFD_calc)
+log_HFCD14_calc    <- as.data.frame(log_HFCD14_calc)
+log_HFCD24_calc    <- as.data.frame(log_HFCD24_calc)
+log_DEN3_calc      <- as.data.frame(log_DEN3_calc)
+log_DEN6_calc      <- as.data.frame(log_DEN6_calc)
+log_DEN9_calc      <- as.data.frame(log_DEN9_calc)
+log_WD12_calc      <- as.data.frame(log_WD12_calc)
+log_WD26_calc      <- as.data.frame(log_WD26_calc)
+
+log_HFCD_calc      <- as.data.frame(log_HFCD_calc)
+log_DEN_calc       <- as.data.frame(log_DEN_calc)
+log_WD_calc        <- as.data.frame(log_WD_calc)
+log_steatosis_calc <- as.data.frame(log_steatosis_calc)
+log_MASH_calc      <- as.data.frame(log_MASH_calc)
+log_MASH_HCC_calc  <- as.data.frame(log_MASH_HCC_calc)
+log_HCC_calc       <- as.data.frame(log_HCC_calc)
+```
+
+## HFD 16 weeks
+
+```{r heatmap1_HFD_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_HFD_calc) <- make.names(log_HFD_calc$mirna, unique = TRUE)
+
+# Remove the 'mirna' column (now used as row names)
+log_df <- log_HFD_calc[, -which(names(log_HFD_calc) == "mirna")]
+
+# Extract only significant miRNAs
+top_miRNAs1 <- plot_data1 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Subset normalized expression values for significant miRNAs
+normalized_counts1 <- log_df[make.names(top_miRNAs1), ]
+
+# Create heatmap
+heatmap1 <- pheatmap(normalized_counts1,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_HFD.jpeg"
+svg_file  <- "heatmap_HFD.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 2000, height = 2500, res = 300)
+grid.newpage()
+grid.draw(heatmap1$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap1$gtable)
+dev.off()
+```
+
+## HFCD 14 weeks
+
+```{r heatmap2_HFCD14_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_HFCD14_calc) <- make.names(log_HFCD14_calc$mirna, unique = TRUE)
+
+# Remove the 'mirna' column (now used as row names)
+log_df2 <- log_HFCD14_calc[, -which(names(log_HFCD14_calc) == "mirna")]
+
+# Extract only significant miRNAs
+top_miRNAs2 <- plot_data2 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid2 <- make.names(top_miRNAs2)
+top_miRNAs_valid2 <- top_miRNAs_valid2[top_miRNAs_valid2 %in% rownames(log_df2)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts2 <- log_df2[top_miRNAs_valid2, ]
+
+# Create heatmap
+heatmap2 <- pheatmap(normalized_counts2,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_HFCD14.jpeg"
+svg_file  <- "heatmap_HFCD14.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 2500, height = 3000, res = 300)
+grid.newpage()
+grid.draw(heatmap2$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap2$gtable)
+dev.off()
+```
+
+## HFCD 24 weeks
+
+```{r heatmap3_HFCD24_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_HFCD24_calc) <- make.names(log_HFCD24_calc$mirna, unique = TRUE)
+
+# Remove the 'mirna' column (now used as row names)
+log_df3 <- log_HFCD24_calc[, -which(names(log_HFCD24_calc) == "mirna")]
+
+# Extract only significant miRNAs
+top_miRNAs3 <- plot_data3 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid3 <- make.names(top_miRNAs3)
+top_miRNAs_valid3 <- top_miRNAs_valid3[top_miRNAs_valid3 %in% rownames(log_df3)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts3 <- log_df3[top_miRNAs_valid3, ]
+
+# Create heatmap
+heatmap3 <- pheatmap(normalized_counts3,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_HFCD24.jpeg"
+svg_file  <- "heatmap_HFCD24.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 2500, height = 3000, res = 300)
+grid.newpage()
+grid.draw(heatmap3$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap3$gtable)
+dev.off()
+```
+
+## DEN 3 months
+
+```{r heatmap4_DEN3_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_DEN3_calc) <- make.names(log_DEN3_calc$mirna, unique = TRUE)
+
+# Remove the 'mirna' column (now used as row names)
+log_df4 <- log_DEN3_calc[, -which(names(log_DEN3_calc) == "mirna")]
+
+# Extract only significant miRNAs
+top_miRNAs4 <- plot_data4 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid4 <- make.names(top_miRNAs4)
+top_miRNAs_valid4 <- top_miRNAs_valid4[top_miRNAs_valid4 %in% rownames(log_df4)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts4 <- log_df4[top_miRNAs_valid4, ]
+
+# Create heatmap
+heatmap4 <- pheatmap(normalized_counts4,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_DEN3.jpeg"
+svg_file  <- "heatmap_DEN3.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 2000, height = 2500, res = 300)
+grid.newpage()
+grid.draw(heatmap4$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap4$gtable)
+dev.off()
+```
+
+## DEN 6 months
+
+```{r heatmap5_DEN6_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_DEN6_calc) <- make.names(log_DEN6_calc$mirna, unique = TRUE)
+
+# Remove the 'mirna' column (now used as row names)
+log_df5 <- log_DEN6_calc[, -which(names(log_DEN6_calc) == "mirna")]
+
+# Extract only significant miRNAs
+top_miRNAs5 <- plot_data5 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid5 <- make.names(top_miRNAs5)
+top_miRNAs_valid5 <- top_miRNAs_valid5[top_miRNAs_valid5 %in% rownames(log_df5)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts5 <- log_df5[top_miRNAs_valid5, ]
+
+# Create heatmap
+heatmap5 <- pheatmap(normalized_counts5,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_DEN6.jpeg"
+svg_file  <- "heatmap_DEN6.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 1500, height = 1850, res = 300)
+grid.newpage()
+grid.draw(heatmap5$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap5$gtable)
+dev.off()
+```
+
+## WD 12 weeks
+
+```{r heatmap6_WD12_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_WD12_calc) <- make.names(log_WD12_calc$mirna, unique = TRUE)
+
+# Remove the 'mirna' column (now used as row names)
+log_df6 <- log_WD12_calc[, -which(names(log_WD12_calc) == "mirna")]
+
+# Extract only significant miRNAs
+top_miRNAs6 <- plot_data6 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid6 <- make.names(top_miRNAs6)
+top_miRNAs_valid6 <- top_miRNAs_valid6[top_miRNAs_valid6 %in% rownames(log_df6)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts6 <- log_df6[top_miRNAs_valid6, ]
+
+# Create heatmap
+heatmap6 <- pheatmap(normalized_counts6,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_WD12.jpeg"
+svg_file  <- "heatmap_WD12.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 3000, height = 3500, res = 300)
+grid.newpage()
+grid.draw(heatmap6$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap6$gtable)
+dev.off()
+```
+
+## DEN 9 months
+
+### No tumor vs Control
+
+```{r heatmap7_DEN9_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group in DEN9 dataset
+control_cols7 <- grep("^D5\\.", names(log_DEN9_calc), value = TRUE)
+den9_cols     <- grep("^D7\\.", names(log_DEN9_calc), value = TRUE)
+selected_cols7 <- c(control_cols7, den9_cols)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_DEN9_calc) <- make.names(log_DEN9_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df7 <- log_DEN9_calc[, selected_cols7]
+
+# Extract only significant miRNAs
+top_miRNAs7 <- plot_data7 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid7 <- make.names(top_miRNAs7)
+top_miRNAs_valid7 <- top_miRNAs_valid7[top_miRNAs_valid7 %in% rownames(log_df7)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts7 <- log_df7[top_miRNAs_valid7, ]
+
+# Create heatmap
+heatmap7 <- pheatmap(normalized_counts7,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_DEN9_No_tumor_vs_Control.jpeg"
+svg_file  <- "heatmap_DEN9_No_tumor_vs_Control.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 2000, height = 2500, res = 300)
+grid.newpage()
+grid.draw(heatmap7$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap7$gtable)
+dev.off()
+```
+
+### Tumor vs Control
+
+```{r heatmap8_DEN9_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group in DEN9 dataset
+control_cols7 <- grep("^D5\\.", names(data_raw_DEN9), value = TRUE)
+tumorDEN_cols <- grep("^D6\\.", names(data_raw_DEN9), value = TRUE)
+selected_cols8 <- c(control_cols7, tumorDEN_cols)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_DEN9_calc) <- make.names(log_DEN9_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df8 <- log_DEN9_calc[, selected_cols8]
+
+# Extract only significant miRNAs
+top_miRNAs8 <- plot_data8 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid8 <- make.names(top_miRNAs8)
+top_miRNAs_valid8 <- top_miRNAs_valid8[top_miRNAs_valid8 %in% rownames(log_df8)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts8 <- log_df8[top_miRNAs_valid8, ]
+
+# Create heatmap
+heatmap8 <- pheatmap(normalized_counts8,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_DEN9_Tumor_vs_Control.jpeg"
+svg_file  <- "heatmap_DEN9_Tumor_vs_Control.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 2000, height = 2500, res = 300)
+grid.newpage()
+grid.draw(heatmap8$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap8$gtable)
+dev.off()
+
+```
+
+### Tumor vs Adjacent
+
+```{r heatmap9_DEN9_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group
+tumorDEN_cols <- grep("^D6\\.", names(data_raw_DEN9), value = TRUE)
+den9_cols    <- grep("^D7\\.", names(data_raw_DEN9), value = TRUE)
+selected_cols9 <- c(tumorDEN_cols, den9_cols)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_DEN9_calc) <- make.names(log_DEN9_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df9 <- log_DEN9_calc[, selected_cols9]
+
+# Extract only significant miRNAs
+top_miRNAs9 <- plot_data9 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid9 <- make.names(top_miRNAs9)
+top_miRNAs_valid9 <- top_miRNAs_valid9[top_miRNAs_valid9 %in% rownames(log_df9)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts9 <- log_df9[top_miRNAs_valid9, ]
+
+# Create heatmap
+heatmap9 <- pheatmap(normalized_counts9,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_DEN9_Tumor_vs_Adjacent.jpeg"
+svg_file  <- "heatmap_DEN9_Tumor_vs_Adjacent.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 1500, height = 2000, res = 300)
+grid.newpage()
+grid.draw(heatmap9$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap9$gtable)
+dev.off()
+
+```
+
+## WD 26 weeks
+
+### No tumor vs Control
+
+```{r heatmap10_WD26_no_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group
+control_cols8 <- grep("^M5\\.", names(log_WD26_calc), value = TRUE)   # Control samples
+adjacent_cols_WD26  <- grep("^M8\\.", names(log_WD26_calc), value = TRUE)   # Adjacent non-tumor tissue
+selected_cols10 <- c(control_cols8, adjacent_cols_WD26)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_WD26_calc) <- make.names(log_WD26_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df10 <- log_WD26_calc[, selected_cols10]
+
+# Extract only significant miRNAs
+top_miRNAs10 <- plot_data10 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid10 <- make.names(top_miRNAs10)
+top_miRNAs_valid10 <- top_miRNAs_valid10[top_miRNAs_valid10 %in% rownames(log_df10)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts10 <- log_df10[top_miRNAs_valid10, ]
+
+# Create heatmap
+heatmap10 <- pheatmap(normalized_counts10,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_WD26_No_Tumor_vs_Control.jpeg"
+svg_file  <- "heatmap_WD26_No_Tumor_vs_Control.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 3000, height = 3500, res = 300)
+grid.newpage()
+grid.draw(heatmap10$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap10$gtable)
+dev.off()
+
+```
+
+### Tumor vs Control
+
+```{r heatmap11_WD26_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group
+control_cols8 <- grep("^M5\\.", names(data_raw_WD26), value = TRUE)   # Control samples
+tumor_cols_WD26   <- grep("^M9\\.", names(data_raw_WD26), value = TRUE)  # Tumor samples
+selected_cols11 <- c(control_cols8, tumor_cols_WD26)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_WD26_calc) <- make.names(log_WD26_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df11 <- log_WD26_calc[, selected_cols11]
+
+# Extract only significant miRNAs
+top_miRNAs11 <- plot_data11 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid11 <- make.names(top_miRNAs11)
+top_miRNAs_valid11 <- top_miRNAs_valid11[top_miRNAs_valid11 %in% rownames(log_df11)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts11 <- log_df11[top_miRNAs_valid11, ]
+
+# Create heatmap
+heatmap11 <- pheatmap(normalized_counts11,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_WD26_Tumor_vs_Control.jpeg"
+svg_file  <- "heatmap_WD26_Tumor_vs_Control.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 3000, height = 3500, res = 300)
+grid.newpage()
+grid.draw(heatmap11$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap11$gtable)
+dev.off()
+
+```
+
+### Tumor vs Adjacent
+
+```{r heatmap12_WD26_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group
+adjacent_cols_WD26 <- grep("^M8\\.", names(data_raw_WD26), value = TRUE)  # Adjacent tissue samples
+tumor_cols_WD26    <- grep("^M9\\.", names(data_raw_WD26), value = TRUE)  # Tumor samples
+selected_cols13 <- c(adjacent_cols_WD26, tumor_cols_WD26)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_WD26_calc) <- make.names(log_WD26_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df13 <- log_WD26_calc[, selected_cols13]
+
+# Extract only significant miRNAs
+top_miRNAs13 <- plot_data13 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid13 <- make.names(top_miRNAs13)
+top_miRNAs_valid13 <- top_miRNAs_valid13[top_miRNAs_valid13 %in% rownames(log_df13)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts13 <- log_df13[top_miRNAs_valid13, ]
+
+# Create heatmap
+heatmap13 <- pheatmap(normalized_counts13,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_WD26_Tumor_vs_Adjacent.jpeg"
+svg_file  <- "heatmap_WD26_Tumor_vs_Adjacent.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 2000, height = 2500, res = 300)
+grid.newpage()
+grid.draw(heatmap13$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap13$gtable)
+dev.off()
+```
+
+## Steatosis
+
+```{r heatmap13_steatosis, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group
+control_cols_steatosis <- grep("^X1\\.|^D1\\.", names(data_raw_steatosis), value = TRUE)   # Control samples
+diet_cols_steatosis    <- grep("^X3\\.|^D2\\.", names(data_raw_steatosis), value = TRUE)   # Diet samples
+selected_cols20 <- c(control_cols_steatosis, diet_cols_steatosis)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_steatosis_calc) <- make.names(log_steatosis_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df20 <- log_steatosis_calc[, selected_cols20]
+
+# Extract only significant miRNAs
+top_miRNAs20 <- plot_data20 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid20 <- make.names(top_miRNAs20)
+top_miRNAs_valid20 <- top_miRNAs_valid20[top_miRNAs_valid20 %in% rownames(log_df20)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts20 <- log_df20[top_miRNAs_valid20, ]
+
+# Create heatmap
+heatmap20 <- pheatmap(normalized_counts20,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_Steatosis.jpeg"
+svg_file  <- "heatmap_Steatosis.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 3000, height = 2000, res = 300)
+grid.newpage()
+grid.draw(heatmap20$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap20$gtable)
+dev.off()
+```
+
+## MASH
+
+```{r heatmap14_MASH, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group
+control_cols_MASH <- grep("^H1\\.|^M1\\.", names(data_raw_MASH), value = TRUE)   # Control samples
+mash_cols_MASH    <- grep("^H4\\.|^M3\\.", names(data_raw_MASH), value = TRUE)   # MASH samples
+selected_cols21 <- c(control_cols_MASH, mash_cols_MASH)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_MASH_calc) <- make.names(log_MASH_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df21 <- log_MASH_calc[, selected_cols21]
+
+# Extract only significant miRNAs
+top_miRNAs21 <- plot_data21 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid21 <- make.names(top_miRNAs21)
+top_miRNAs_valid21 <- top_miRNAs_valid21[top_miRNAs_valid21 %in% rownames(log_df21)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts21 <- log_df21[top_miRNAs_valid21, ]
+
+# Create heatmap
+heatmap21 <- pheatmap(normalized_counts21,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_MASH.jpeg"
+svg_file  <- "heatmap_MASH.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 3000, height = 3000, res = 300)
+grid.newpage()
+grid.draw(heatmap21$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap21$gtable)
+dev.off()
+```
+
+## MASH - HCC
+
+```{r heatmap15_MASH_HCC, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group
+control_cols_MASH_HCC <- grep("^H8\\.|^D3\\.", names(data_raw_MASH_HCC), value = TRUE)     # Control samples
+mashHCC_cols_MASH_HCC <- grep("^H11\\.|^D4\\.", names(data_raw_MASH_HCC), value = TRUE)    # MASH HCC samples
+selected_cols22 <- c(control_cols_MASH_HCC, mashHCC_cols_MASH_HCC)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_MASH_HCC_calc) <- make.names(log_MASH_HCC_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df22 <- log_MASH_HCC_calc[, selected_cols22]
+
+# Extract only significant miRNAs
+top_miRNAs22 <- plot_data22 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid22 <- make.names(top_miRNAs22)
+top_miRNAs_valid22 <- top_miRNAs_valid22[top_miRNAs_valid22 %in% rownames(log_df22)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts22 <- log_df22[top_miRNAs_valid22, ]
+
+# Create heatmap
+heatmap22 <- pheatmap(normalized_counts22,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_MASH_HCC.jpeg"
+svg_file  <- "heatmap_MASH_HCC.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 3000, height = 3000, res = 300)
+grid.newpage()
+grid.draw(heatmap22$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap22$gtable)
+dev.off()
+```
+
+## HCC
+
+### Adjacent versus Control
+
+```{r heatmap16_HCC_adjacent_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group
+control_cols_HCC <- grep("^D5\\.|^M5\\.", names(data_raw_HCC), value = TRUE)     # Control samples
+adjacent_cols_HCC <- grep("^D7\\.|^M8\\.", names(data_raw_HCC), value = TRUE)   # Tumor-adjacent tissue
+selected_cols23 <- c(control_cols_HCC, adjacent_cols_HCC)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_HCC_calc) <- make.names(log_HCC_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df23 <- log_HCC_calc[, selected_cols23]
+
+# Extract only significant miRNAs
+top_miRNAs23 <- plot_data23 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid23 <- make.names(top_miRNAs23)
+top_miRNAs_valid23 <- top_miRNAs_valid23[top_miRNAs_valid23 %in% rownames(log_df23)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts23 <- log_df23[top_miRNAs_valid23, ]
+
+# Create heatmap
+heatmap23 <- pheatmap(normalized_counts23,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_HCC_adjacent_vs_control.jpeg"
+svg_file  <- "heatmap_HCC_adjacent_vs_control.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 3000, height = 4000, res = 300)
+grid.newpage()
+grid.draw(heatmap23$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap23$gtable)
+dev.off()
+```
+
+### Tumor versus Control
+
+```{r heatmap17_HCC_tumor_vs_control, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group
+control_cols_HCC <- grep("^D5\\.|^M5\\.", names(data_raw_HCC), value = TRUE)   # Control samples
+tumor_cols_HCC   <- grep("^D6\\.|^M9\\.", names(data_raw_HCC), value = TRUE)   # Tumor samples
+selected_cols24 <- c(control_cols_HCC, tumor_cols_HCC)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_HCC_calc) <- make.names(log_HCC_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df24 <- log_HCC_calc[, selected_cols24]
+
+# Extract only significant miRNAs
+top_miRNAs24 <- plot_data24 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid24 <- make.names(top_miRNAs24)
+top_miRNAs_valid24 <- top_miRNAs_valid24[top_miRNAs_valid24 %in% rownames(log_df24)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts24 <- log_df24[top_miRNAs_valid24, ]
+
+# Create heatmap
+heatmap24 <- pheatmap(normalized_counts24,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_HCC_tumor_vs_control.jpeg"
+svg_file  <- "heatmap_HCC_tumor_vs_control.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 3000, height = 4000, res = 300)
+grid.newpage()
+grid.draw(heatmap24$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap24$gtable)
+dev.off()
+```
+
+### Tumor versus Adjacent
+
+```{r heatmap18_HCC_tumor_vs_adjacent, echo=TRUE, fig.width=12, fig.height=8}
+
+# Select columns for each group
+adjacent_cols_HCC <- grep("^D7\\.|^M8\\.", names(data_raw_HCC), value = TRUE)  # Adjacent tissue samples
+tumor_cols_HCC    <- grep("^D6\\.|^M9\\.", names(data_raw_HCC), value = TRUE)  # Tumor samples
+selected_cols25 <- c(adjacent_cols_HCC, tumor_cols_HCC)
+
+# Ensure valid and unique row names for miRNAs
+rownames(log_HCC_calc) <- make.names(log_HCC_calc$mirna, unique = TRUE)
+
+# Subset only the selected columns and remove 'mirna' column
+log_df25 <- log_HCC_calc[, selected_cols25]
+
+# Extract only significant miRNAs
+top_miRNAs25 <- plot_data25 %>%
+  filter(significant == "Significant") %>%
+  pull(miRNA)
+
+# Keep only miRNAs that exist in log_df2
+top_miRNAs_valid25 <- make.names(top_miRNAs25)
+top_miRNAs_valid25 <- top_miRNAs_valid25[top_miRNAs_valid25 %in% rownames(log_df25)]
+
+# Subset normalized expression values for significant miRNAs (valid only)
+normalized_counts25 <- log_df25[top_miRNAs_valid25, ]
+
+# Create heatmap
+heatmap25 <- pheatmap(normalized_counts25,
+         cluster_rows = TRUE,
+         cluster_cols = TRUE,
+         scale = "row")
+
+jpeg_file <- "heatmap_HCC_tumor_vs_adjacent.jpeg"
+svg_file  <- "heatmap_HCC_tumor_vs_adjacent.svg"
+
+# Save heatmap as JPEG
+jpeg(jpeg_file, width = 3000, height = 3000, res = 300)
+grid.newpage()
+grid.draw(heatmap25$gtable)
+dev.off()
+
+# Save heatmap as SVG
+svg(svg_file, width = 10, height = 12)
+grid.newpage()
+grid.draw(heatmap25$gtable)
+dev.off()
+```

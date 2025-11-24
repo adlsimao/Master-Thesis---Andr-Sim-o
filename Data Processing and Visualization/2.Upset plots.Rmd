@@ -1,0 +1,557 @@
+---
+title: "Upset plots"
+output:
+  html_document: default
+  rmarkdown::pdf_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(ggplot2)
+library(readxl)
+library(ComplexUpset)
+library(dplyr)
+library(tidyr)
+library(purrr)
+library(stringr)
+library(tibble)
+library(patchwork)
+```
+
+```{r load_data, include=FALSE}
+# Load data
+setwd("~/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise")
+
+DEmiRNA_HFD <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_HFD.xlsx", sheet = "Sheet 1")
+DEmiRNA_HFCD14 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_HFCD14.xlsx", sheet = "Sheet 1")
+DEmiRNA_HFCD24 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_HFCD24.xlsx", sheet = "Sheet 1")
+DEmiRNA_DEN3 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_DEN3.xlsx", sheet = "Sheet 1")
+DEmiRNA_DEN6 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_DEN6.xlsx", sheet = "Sheet 1")
+DEmiRNA_WD12 <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_WD12.xlsx", sheet = "Sheet 1")
+
+DEmiRNA_DEN9_adj_ctr <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_DEN9_Adj_vs_Control.xlsx", sheet = "Sheet 1")
+DEmiRNA_DEN9_tum_ctr <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_DEN_HFD9m_tumor_vs_Control.xlsx", sheet = "Sheet 1")
+DEmiRNA_DEN9_tum_adj <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_DEN_HFD_9m_Tumor_vs_Adjacent.xlsx", sheet = "Sheet 1")
+
+DEmiRNA_WD26_adj_ctr <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_WD26_Adj_vs_Control.xlsx", sheet = "Sheet 1")
+DEmiRNA_WD26_tum_ctr <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_WD26w_Tumor_vs_Control.xlsx", sheet = "Sheet 1")
+DEmiRNA_WD26_nonp_ctr <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_WD26w_NonProgressive_vs_Control.xlsx", sheet = "Sheet 1")
+DEmiRNA_WD26_tum_adj <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_WD26w_Tumor_vs_Adjacent.xlsx", sheet = "Sheet 1")
+DEmiRNA_WD26_adj_nonp <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_WD_26w_Adjacent_vs_NonProgressive.xlsx", sheet = "Sheet 1")
+DEmiRNA_WD26_tum_nonp <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_WD26w_Tumor_vs_NonProgressive.xlsx", sheet = "Sheet 1")
+DEmiRNA_WD26_tum_adj_nonp <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_WD26w_Tumor+Adjacent_vs_NonProgressive.xlsx", sheet = "Sheet 1")
+
+DEmiRNA_HFCD <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_HFCD.xlsx", sheet = "Sheet 1")
+DEmiRNA_DEN <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_DEN.xlsx", sheet = "Sheet 1")
+DEmiRNA_WD <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_WD.xlsx", sheet = "Sheet 1")
+DEmiRNA_steatosis <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_Steatosis.xlsx", sheet = "Sheet 1")
+DEmiRNA_MASH <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_MASH.xlsx", sheet = "Sheet 1")
+DEmiRNA_MASH_HCC <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_MASH_HCC.xlsx", sheet = "Sheet 1")
+
+DEmiRNA_HCC_adj_ctr <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_HCC_Adjacent_vs_Control.xlsx", sheet = "Sheet 1")
+DEmiRNA_HCC_tum_ctr <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_HCC_Tumor_vs_Control.xlsx", sheet = "Sheet 1")
+DEmiRNA_HCC_tum_adj <- read_excel("C:/Users/Proprietário/Documents/Laboratório/Trabalhos/OMICs - MASLD-CCA/CIBER-164_microRNAseq/Análise/DEmiRNAs - tabelas/DEmiRNAs_HCC_Tumor_vs_Adjacent.xlsx", sheet = "Sheet 1")
+```
+
+# miRNAs - all diets
+
+## Upregulated
+
+### Example code used to generate Figures 3.1C, 3.2B, 3.4C, 3.6C, and 3.8B
+
+```{r helper_to_get_significant_up_miRNAs, include=FALSE}
+
+get_sig_up <- function(df, alpha = 0.05, strip_prefix = TRUE) {
+  df |>
+    dplyr::filter(padj < alpha, log2FoldChange > 0) |>
+    dplyr::mutate(mi = as.character(miRNA)) |>
+    dplyr::mutate(mi = if (strip_prefix) stringr::str_remove(mi, "^(mmu|mu)-") else mi) |>
+    dplyr::pull(mi) |>
+    unique()
+}
+
+```
+
+```{r build_the_dictionary_up1, include=FALSE}
+
+up_diet <- list(
+  DEmiRNA_HFD          = get_sig_up(DEmiRNA_HFD),
+  DEmiRNA_HFCD14       = get_sig_up(DEmiRNA_HFCD14),
+  DEmiRNA_HFCD24       = get_sig_up(DEmiRNA_HFCD24),
+  DEmiRNA_DEN3         = get_sig_up(DEmiRNA_DEN3),
+  DEmiRNA_DEN6         = get_sig_up(DEmiRNA_DEN6),
+  DEmiRNA_WD12         = get_sig_up(DEmiRNA_WD12),
+  DEmiRNA_DEN9_adj_ctr = get_sig_up(DEmiRNA_DEN9_adj_ctr),
+  DEmiRNA_WD26_adj_ctr = get_sig_up(DEmiRNA_WD26_adj_ctr)
+)
+up_diet
+```
+
+
+```{r presence_absence_matrix_from_the_dictionary1, include=FALSE}
+
+all_ids <- sort(unique(unlist(up_diet)))
+presence_df <- tibble(miRNA = all_ids)
+for (nm in names(up_diet)) {
+  presence_df[[nm]] <- presence_df$miRNA %in% up_diet[[nm]]
+}
+```
+
+```{r rename_columns_and_list_names1, include=FALSE}
+
+# Define label map
+label_map <- c(
+  DEmiRNA_WD12         = "WD12",
+  DEmiRNA_WD26_adj_ctr = "WD26",
+  DEmiRNA_HFCD14       = "HFCD14",
+  DEmiRNA_HFCD24       = "HFCD24",
+  DEmiRNA_DEN3         = "DEN3",
+  DEmiRNA_DEN6         = "DEN6",
+  DEmiRNA_HFD          = "HFD",
+  DEmiRNA_DEN9_adj_ctr = "DEN9"
+)
+
+# Rename columns 
+old_cols <- intersect(names(label_map), colnames(presence_df))
+colnames(presence_df)[match(old_cols, colnames(presence_df))] <- unname(label_map[old_cols])
+
+# Rename the list names in up_diet to match the new column names
+names(up_diet) <- unname(label_map[names(up_diet)])
+```
+
+```{r color_scheme1, include=FALSE}
+
+set_cols <- c(
+  "HFD" = "#FFFF00", "HFCD14" = "#fdbf6f", "HFCD24" = "#FFA500",
+  "DEN3"  = "#56B4E9", "DEN6"   = "#0072B2", "DEN9"   = "#003f5c",
+  "WD12"  = "#F4A6A6", "WD26"   = "#D62728"
+)
+
+# greens by degree of intersection
+col_deg <- function(k) {
+  if (k == 2)        "#73C67A"  # 2 sets (mais claro)
+  else if (k == 3)   "#3CB371"  # 3 sets #2ca02c
+  else if (k %in% 4:5) "#2A8E46" # 4–5 sets
+  else               "#006400"  # >=6 sets (mais escuro)
+}
+```
+
+### Upset Plot
+
+```{r upset_plot_UP1, echo=TRUE, fig.width=12, fig.height=8}
+
+# Define all sets included in the UpSet plot
+all_sets <- names(up_diet)
+
+# Compute the size (number of TRUE entries) for each set
+sizes_df <- data.frame(
+  set  = all_sets,
+  size = colSums(dplyr::select(presence_df, all_of(all_sets)))
+) |>
+  arrange(size)
+
+# Convert set names into a factor ordered by size
+sizes_df$set <- factor(sizes_df$set, levels = sizes_df$set)
+sets_ordered <- as.character(sizes_df$set)
+
+max_set      <- max(sizes_df$size)
+
+# Create a binary matrix of presence/absence
+bin_mat  <- as.data.frame(presence_df[, all_sets, drop = FALSE])
+
+# For each row, obtain the list of sets where the value is TRUE
+row_sets <- lapply(
+  seq_len(nrow(bin_mat)),
+  function(i) sort(names(which(unlist(bin_mat[i,]) == TRUE)))
+)
+
+keys_all <- vapply(row_sets, function(v) paste(v, collapse = "||"), "")
+tab      <- sort(table(keys_all), decreasing = TRUE)
+
+# Build a tibble describing each unique combination (intersection)
+combo_df <- tibble(
+  key  = names(tab),
+  size = as.integer(tab)
+) |>
+  mutate(
+    sets   = strsplit(key, "\\|\\|"),
+    degree = lengths(sets)
+  ) |>
+  arrange(degree, desc(size)) 
+
+intersections_ordered <- combo_df$sets
+
+# Define bar width
+bar_w <- 0.65
+
+# Build queries for single-set intersections (degree = 1)
+q_singletons <- lapply(names(set_cols), function(s)
+  upset_query(
+    intersect = s,
+    only_components = "Intersection size",
+    fill  = set_cols[[s]],
+    color = set_cols[[s]],
+    width = bar_w
+  )
+)
+
+# Build queries for multi-set intersections (degree >= 2)
+multi_df <- dplyr::filter(combo_df, degree >= 2)
+
+q_multi <- lapply(seq_len(nrow(multi_df)), function(i) {
+  col <- col_deg(multi_df$degree[i])
+  upset_query(
+    intersect = multi_df$sets[[i]],
+    only_components = "Intersection size",
+    fill  = col,
+    color = col,
+    width = bar_w
+  )
+})
+
+```
+
+```{r upset_plot_UP1_graph, echo=TRUE, fig.width=12, fig.height=8}
+p_up <- upset(
+  presence_df,
+  intersect     = sets_ordered,
+  intersections = intersections_ordered,
+  sort_sets     = "ascending",
+  min_size      = 1,
+  set_sizes     = FALSE,
+  base_annotations = list(
+    "Intersection size" =
+      intersection_size(counts = FALSE) +
+      labs(y = NULL) +
+      coord_cartesian(clip = "off") +
+      annotate("text", x = 1, y = 7.5,
+               label = "Intersection miRNAs",
+               angle = 90, hjust = 0.5, vjust = -3.5, size = 6.5) +
+      theme_classic() +
+      theme(
+        axis.title.y = element_blank(),
+        axis.text.y  = element_text(size = 15),
+        axis.text.x  = element_blank(),
+        axis.ticks.x = element_blank(),
+        axis.title.x = element_blank(),
+        axis.line.x  = element_blank(),
+        panel.grid   = element_blank()
+      ) +
+      scale_y_continuous(
+        limits       = c(0, NA),
+        breaks       = seq(0, max_set, by = 2),
+        minor_breaks = NULL,
+        expand       = expansion(mult = c(0, 0.05))
+      )
+  ),
+  queries = c(q_multi, q_singletons)
+) +
+  labs(x = NULL) +
+  theme(
+    axis.title.x = element_blank(),
+    axis.text.y  = element_text(size = 18, hjust = 0.5, vjust = 0.35, margin = margin(r = 17)),
+    plot.margin  = margin(12, 5, 5, 0)
+  ) 
+
+p_up
+```
+
+```{r upset_plot_UP1_left, echo=TRUE, fig.width=12, fig.height=8}
+max_x <- max_set
+
+left_plot <- ggplot(sizes_df, aes(x = size, y = set, fill = set)) +
+  geom_col(width = 0.8) +
+  scale_fill_manual(values = set_cols, guide = "none") +
+  scale_x_reverse(
+    limits  = c(max_x * 1.05, 0),
+    expand  = expansion(mult = c(0.02, 0.02)),
+    position = "bottom"         
+  ) +
+  scale_y_discrete(limits = rev(sets_ordered), position = "right") +
+  labs(x = "Set size", y = NULL) +
+  theme_classic() +
+  theme(
+    axis.title.y = element_blank(),
+    axis.text.y  = element_blank(),
+    axis.ticks.y = element_blank(),
+    axis.line.y  = element_blank(),  
+    axis.title.x = element_text(size = 11),
+    panel.grid   = element_blank(),
+    plot.margin  = margin(5, 0, 5, 5)
+  )
+```
+
+```{r upset_plot_UP1_final, echo=TRUE, fig.width=12, fig.height=8}
+top_pad_frac <- 0.67
+left_column <- patchwork::plot_spacer() / left_plot +
+  patchwork::plot_layout(heights = c(top_pad_frac, 1 - top_pad_frac))
+
+left_cols  <- 3   
+right_cols <- 9  
+
+left_block <- left_column 
+
+design <- c(
+  area(t = 1, l = 1,           b = 10, r = left_cols),
+  area(t = 1, l = left_cols+1, b = 10, r = left_cols + right_cols)
+)
+
+left_block <- left_block + theme(plot.margin = margin(5, -7.5, 5, 5))
+p_up       <- p_up       + theme(plot.margin = margin(5,  8, 5, 0))
+
+p1 <- wrap_plots(left_block, p_up, design = design) +
+  patchwork::plot_annotation(
+    title = "Overlap of Upregulated miRNAs",
+    theme = theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 18,
+                                            margin = margin(b = 6)))
+  )
+p1
+```
+
+```{r save_plot_up_1,  include=FALSE}
+
+ggsave("Upsetplot - Up - todos.jpeg", plot = p1, width = 12, height = 8, dpi = 600, units = "in")
+#ggsave("Upsetplot - Up - todos.tiff", plot = p1, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Upsetplot - Up - todos.svg", plot = p1, width = 12, height = 8, units = "in")
+```
+
+## Downregulated
+
+```{r direct_filter_for_significance_and_downregulation2, include=FALSE}
+
+get_sig_down <- function(df, alpha = 0.05, strip_prefix = TRUE) {
+  df |>
+    dplyr::filter(padj < alpha, log2FoldChange < 0) |>
+    dplyr::mutate(mi = as.character(miRNA)) |>
+    dplyr::mutate(mi = if (strip_prefix) stringr::str_remove(mi, "^(mmu|mu)-") else mi) |>
+    dplyr::pull(mi) |>
+    unique()
+}
+
+```
+
+```{r build_the_dictionary_down2, include=FALSE}
+
+down_diet <- list(
+  DEmiRNA_HFD          = get_sig_down(DEmiRNA_HFD),
+  DEmiRNA_HFCD14       = get_sig_down(DEmiRNA_HFCD14),
+  DEmiRNA_HFCD24       = get_sig_down(DEmiRNA_HFCD24),
+  DEmiRNA_DEN3         = get_sig_down(DEmiRNA_DEN3),
+  DEmiRNA_DEN6         = get_sig_down(DEmiRNA_DEN6),
+  DEmiRNA_WD12         = get_sig_down(DEmiRNA_WD12),
+  DEmiRNA_DEN9_adj_ctr = get_sig_down(DEmiRNA_DEN9_adj_ctr),
+  DEmiRNA_WD26_adj_ctr = get_sig_down(DEmiRNA_WD26_adj_ctr)
+)
+down_diet
+```
+
+```{r presence_absence_matrix_from_the_dictionary2, include=FALSE}
+
+all_ids2 <- sort(unique(unlist(down_diet)))
+presence_df2 <- tibble(miRNA = all_ids2)
+for (nm in names(down_diet)) {
+  presence_df2[[nm]] <- presence_df2$miRNA %in% down_diet[[nm]]
+}
+```
+
+```{r rename_columns_and_list_names2, include=FALSE}
+
+# Rename columns 
+old_cols2 <- intersect(names(label_map), colnames(presence_df2))
+colnames(presence_df2)[match(old_cols2, colnames(presence_df2))] <- unname(label_map[old_cols2])
+
+# Rename the list names in down_diet to match the new column names
+names(down_diet) <- unname(label_map[names(down_diet)])
+```
+
+### Example code used to generate Figures 3.1D, 3.2C, 3.4D, 3.6D, 3.8C
+
+### Upset Plot
+
+```{r upset_plot_DOWN1, echo=TRUE, fig.width=12, fig.height=8}
+
+# Define all sets included in the UpSet plot
+all_sets2 <- names(down_diet)
+
+# Compute the size (number of TRUE entries) for each set
+sizes_df2 <- data.frame(
+  set  = all_sets2,
+  size = colSums(select(presence_df2, all_of(all_sets2)))
+) |>
+  arrange(size)
+
+# Convert set names into a factor ordered by size
+sizes_df2$set <- factor(sizes_df2$set, levels = sizes_df2$set)
+sets_ordered2 <- as.character(sizes_df2$set)
+
+max_set2     <- max(sizes_df2$size)
+
+# Create a binary matrix of presence/absence
+bin_mat2  <- as.data.frame(presence_df2[, all_sets2, drop = FALSE])
+
+# For each row, obtain the list of sets where the value is TRUE
+row_sets2 <- lapply(seq_len(nrow(bin_mat2)), function(i) {
+  sort(names(which(unlist(bin_mat2[i,]) == TRUE)))
+})
+
+keys_all2 <- vapply(row_sets2, function(v) paste(v, collapse = "||"), "")
+keys_all2 <- keys_all2[nchar(keys_all2) > 0]
+
+tab2 <- sort(table(keys_all2), decreasing = TRUE)
+
+# Build a tibble describing each unique combination (intersection)
+combo_df2 <- tibble(
+  key  = names(tab2),
+  size = as.integer(tab2)
+) |>
+  mutate(
+    sets   = strsplit(key, "\\|\\|"),
+    degree = lengths(sets)
+  ) |>
+  arrange(degree, desc(size))
+
+intersections_ordered2 <- combo_df2$sets
+
+# Define bar width
+bar_w <- 0.65
+
+# Build queries for single-set intersections (degree = 1)
+singleton_sets_present <- sort(unique(unlist(Filter(function(x) length(x) == 1,
+                                                    intersections_ordered2))))
+
+q_singletons2 <- lapply(singleton_sets_present, function(s)
+  upset_query(
+    intersect = s,
+    only_components = "Intersection size",
+    fill  = set_cols[[s]],
+    color = set_cols[[s]],
+    width = bar_w
+  )
+)
+
+# Build queries for multi-set intersections (degree >= 2)
+multi_df2 <- filter(combo_df2, degree >= 2)
+
+q_multi2 <- lapply(seq_len(nrow(multi_df2)), function(i) {
+  col2 <- col_deg(multi_df2$degree[i])
+  upset_query(
+    intersect = multi_df2$sets[[i]],
+    only_components = "Intersection size",
+    fill  = col2,
+    color = col2,
+    width = bar_w
+  )
+})
+
+```
+
+```{r upset_plot_down2_graph, echo=TRUE, fig.width=12, fig.height=8}
+p_down <- upset(
+  presence_df2,
+  intersect     = sets_ordered2,
+  intersections = intersections_ordered2,   
+  sort_sets     = "ascending",
+  min_size      = 1,
+  set_sizes     = FALSE,
+  base_annotations = list(
+    "Intersection size" =
+      intersection_size(counts = FALSE) +
+      labs(y = NULL) +
+      coord_cartesian(clip = "off") +
+      annotate(
+        "text",
+        x = 1, y = 9,                    
+        label = "Intersection miRNAs",
+        angle = 90, hjust = 0.5, vjust = -3.5, size = 5.5
+      ) +
+      theme_classic() +
+      theme(
+        axis.title.y = element_blank(),
+        axis.text.y  = element_text(size = 13),
+        axis.text.x  = element_blank(),
+        axis.ticks.x = element_blank(),
+        axis.title.x = element_blank(),
+        axis.line.x  = element_blank(),
+        panel.grid   = element_blank()
+      ) +
+      scale_y_continuous(
+        limits       = c(0, NA),
+        breaks       = seq(0, max_set2, by = 2),
+        minor_breaks = NULL,
+        expand       = expansion(mult = c(0, 0.05))
+      )
+  ),
+  queries = c(q_multi2, q_singletons2)
+) +
+  labs(x = NULL) +
+  theme(
+    axis.title.x = element_blank(),
+    axis.text.y  = element_text(size = 14, hjust = 0.5, vjust = 0.35, margin = margin(r = 17)),
+    plot.margin  = margin(5, 5, 5, 0)
+  )
+
+p_down
+```
+
+```{r upset_plot_down2_left, echo=TRUE, fig.width=12, fig.height=8}
+max_x2 <- max_set2
+
+left_plot2 <- ggplot(sizes_df2, aes(x = size, y = set, fill = set)) +
+  geom_col(width = 0.8) +
+  scale_fill_manual(values = set_cols, guide = "none") +
+  scale_x_reverse(
+    limits  = c(max_x2 * 1.05, 0),
+    expand  = expansion(mult = c(0.02, 0.02)),
+    position = "bottom"           
+  ) +
+  scale_y_discrete(limits = rev(sets_ordered2), position = "right") +
+  labs(x = "Set size", y = NULL) +
+  theme_classic() +
+  theme(
+    axis.title.y = element_blank(),
+    axis.text.y  = element_blank(),
+    axis.ticks.y = element_blank(),
+    axis.line.y  = element_blank(),  
+    axis.title.x = element_text(size = 11),
+    panel.grid   = element_blank(),
+    plot.margin  = margin(5, 0, 5, 5)
+  )
+```
+
+```{r upset_plot_down_final, echo=TRUE, fig.width=12, fig.height=8}
+top_pad_frac <- 0.67
+left_column2 <- patchwork::plot_spacer() / left_plot2 +
+  patchwork::plot_layout(heights = c(top_pad_frac, 1 - top_pad_frac))
+
+left_cols  <- 3  
+right_cols <- 9   
+
+left_block2 <- left_column2   
+
+design <- c(
+  area(t = 1, l = 1,           b = 10, r = left_cols),
+  area(t = 1, l = left_cols+1, b = 10, r = left_cols + right_cols)
+)
+
+left_block2 <- left_block2 + theme(plot.margin = margin(5, -7.5, 5, 5))
+p_down       <- p_down       + theme(plot.margin = margin(5,  8, 5, 0))
+
+p2 <- wrap_plots(left_block2, p_down, design = design)+
+  patchwork::plot_annotation(
+    title = "Overlap of Downregulated miRNAs",
+    theme = theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 18,
+                                            margin = margin(b = 6)))
+  )
+
+p2
+```
+
+```{r save_plot_down_2,  include=FALSE}
+
+ggsave("Upsetplot - Down - todos.jpeg", plot = p2, width = 12, height = 8, dpi = 600, units = "in")
+#ggsave("Upsetplot - Down - todos.tiff", plot = p2, width = 12, height = 8, dpi = 600, units = "in")
+ggsave("Upsetplot - Down - todos.svg", plot = p2, width = 12, height = 8, units = "in")
+```
+
